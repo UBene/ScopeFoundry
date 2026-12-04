@@ -59,7 +59,7 @@ test installation by running:
 
 """
     )
-    return "python fancy_app.py"
+    return "uv run python fancy_app.py"
 
 
 if __name__ == "__main__":

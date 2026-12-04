@@ -70,6 +70,14 @@ setup(
             "*links.json",
         ]
     },
-    install_requires=["numpy", "h5py", "uuid7", "qtpy", "pyqtgraph"],
-    extras_require={"all": ["PyQt6", "qtconsole", "pyqtdarktheme", "matplotlib"]},
+    install_requires=[
+        "numpy",
+        "h5py",
+        "uuid7",
+        "PyQt6",
+        "qtpy",
+        "pyqtgraph",
+        "ipython",
+    ],
+    extras_require={"all": ["qtconsole", "pyqtdarktheme"]},
 )
