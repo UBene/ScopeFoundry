@@ -1,0 +1,84 @@
+name: Build Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+      - main
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Stage installer files
+        shell: pwsh
+        run: |
+          $excludeDirectories = @(
+            ".git",
+            ".github",
+            "build",
+            "dist",
+            ".pytest_cache"
+          )
+          New-Item -ItemType Directory -Force -Path "installer/staging" | Out-Null
+          Get-ChildItem -Force -Path "." | Where-Object {
+            $_.Name -notin $excludeDirectories
+          } | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName `
+              -Destination "installer/staging" `
+              -Recurse -Force
+          }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler not found at $iscc"
+          }
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          & $iscc "installer/scopefoundry.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed"
+          }
+
+      - name: Create checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path "dist/*.exe" | ForEach-Object {
+            $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName
+            "$($hash.Hash.ToLower())  $($_.Name)" |
+              Out-File -Encoding ascii "dist/$($_.Name).sha256"
+          }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScopeFoundry-Windows-Installer
+          path: |
+            dist/*.exe
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.exe
+            dist/*.sha256
