@@ -819,6 +819,11 @@ class BaseMicroscopeApp(BaseApp):
             buttons.append(btn)
 
         def reposition():
+            if QtCore.QCoreApplication.closingDown():
+                return
+            style = subwin.style()
+            if style is None:
+                return
             th = subwin.style().pixelMetric(
                 QtWidgets.QStyle.PixelMetric.PM_TitleBarHeight
             )

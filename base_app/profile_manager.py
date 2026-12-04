@@ -78,6 +78,10 @@ class _ProfileTreeHeader(QtWidgets.QHeaderView):
         self._position_controls()
 
     def _position_controls(self, *_args):
+        if QtCore.QCoreApplication.closingDown():
+            return
+        if self.viewport() is None:
+            return
         logical_index = 2
         if self.count() <= logical_index or self.isSectionHidden(logical_index):
             self._replace_label.hide()
