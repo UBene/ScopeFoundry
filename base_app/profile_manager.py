@@ -373,13 +373,46 @@ class ProfileManager:
         self.selected_profile_name = name
 
     def _read_startup_profile(self) -> str:
-        return self.app.load_microscope_config().get("startup_profile", "")
+        return self.app.configuration_handler.get_config_value("startup_profile", "")
 
     def _set_startup_profile(self, name: str) -> None:
-        config = self.app.load_microscope_config()
-        config["startup_profile"] = name
-        self.app.save_microscope_config(config)
+        self.app.configuration_handler.set_config_value("startup_profile", name)
         self.startup_profile_name = name
+
+    def new_preferences_widget(self) -> QtWidgets.QWidget:
+        widget = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(widget)
+
+        form = QtWidgets.QFormLayout()
+        startup_profile_selector = QtWidgets.QComboBox()
+        startup_profile_selector.addItem("(None)", "")
+
+        def refresh():
+            startup_profile_selector.blockSignals(True)
+            startup_profile_selector.clear()
+            startup_profile_selector.addItem("(None)", "")
+            for profile_name in self._profile_names():
+                startup_profile_selector.addItem(profile_name, profile_name)
+            index = startup_profile_selector.findData(self.startup_profile_name)
+            startup_profile_selector.setCurrentIndex(max(index, 0))
+            startup_profile_selector.blockSignals(False)
+
+        def set_startup_profile(index):
+            self._set_startup_profile(
+                startup_profile_selector.itemData(index) or ""
+            )
+
+        startup_profile_selector.currentIndexChanged.connect(set_startup_profile)
+        form.addRow("Run at startup:", startup_profile_selector)
+        layout.addLayout(form)
+
+        edit_button = QtWidgets.QPushButton("Edit profiles...")
+        edit_button.clicked.connect(self.edit_profiles_dialog)
+        layout.addWidget(edit_button)
+        layout.addStretch(1)
+
+        refresh()
+        return widget
 
     @staticmethod
     def _default_profile_metadata() -> dict:

@@ -1,6 +1,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -56,6 +57,13 @@ class SettingsIOTest(unittest.TestCase):
 
         self.mms = self.ms.settings
         self.hws = self.hw.settings
+
+    def test_missing_scopefoundry_config_is_created_with_defaults(self):
+        config = json.loads(self.app.microscope_config_path.read_text(encoding="utf-8"))
+        self.assertIn("skip_protected_settings", config)
+        self.assertIn("settings_loading_reporting", config)
+        self.assertIn("ignored_missing_settings", config)
+
 
     def test_initial_value_set(self):
         self.assertEqual(self.mms["string"], "0")

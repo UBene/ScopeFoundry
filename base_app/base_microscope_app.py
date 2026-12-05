@@ -390,7 +390,7 @@ class BaseMicroscopeApp(BaseApp):
             QtWidgets.QSizePolicy.Policy.Maximum,
         )
         settings_btn = QtWidgets.QPushButton(" Preferences")
-        settings_btn.clicked.connect(self.show_app_settings)
+        settings_btn.clicked.connect(lambda _checked=False: self.show_app_settings())
         settings_btn.setIcon(QtGui.QIcon(str(self.settings_icon_path)))
         relaod_btn = self.operations.new_button("Reload_Codes")
         relaod_btn.setText("")
@@ -407,7 +407,9 @@ class BaseMicroscopeApp(BaseApp):
         )
         self.ui.tree_layout.addWidget(self.tree_search_field)
         self.add_component_button = QtWidgets.QPushButton("Add or remove components...")
-        self.add_component_button.clicked.connect(self.dynamic_components.show_picker)
+        self.add_component_button.clicked.connect(
+            lambda _checked=False: self.show_app_settings("components")
+        )
         self.ui.tree_layout.addWidget(self.add_component_button)
         self.show_hidden_checkbox = QtWidgets.QCheckBox("show hidden")
         self.show_hidden_checkbox.setToolTip(
@@ -492,7 +494,9 @@ class BaseMicroscopeApp(BaseApp):
             self.settings.get_lq("propose_from_file").file_browser
         )
 
-        self.ui.action_show_settings.triggered.connect(self.show_app_settings)
+        self.ui.action_show_settings.triggered.connect(
+            lambda _checked=False: self.show_app_settings()
+        )
         self.ui.action_show_settings.setIcon(QtGui.QIcon(str(self.settings_icon_path)))
         self.ui.action_docs.triggered.connect(
             partial(self.launch_browser, url="https://www.scopefoundry.org/docs")
@@ -509,7 +513,8 @@ class BaseMicroscopeApp(BaseApp):
             "new measurement", partial(self.start_tools, "new measurement")
         )
         self.ui.menuAdvanced.addAction(
-            "Edit saved components...", self.dynamic_components.show_saved_editor
+            "Edit saved components...",
+            lambda: self.show_app_settings("components"),
         )
         self.ui.menuAdvanced.addAction(
             "publish hardware", partial(self.start_tools, "publish HW on GitHub")
@@ -1691,10 +1696,10 @@ class BaseMicroscopeApp(BaseApp):
         measure.update_display()
         self.bring_measure_ui_to_front(measure)
 
-    def show_app_settings(self) -> None:
+    def show_app_settings(self, tab: str | None = None) -> None:
         if not hasattr(self, "_app_settings_widget"):
 
-            app_widget = new_widget(self, "app settings")
+            app_widget = new_widget(self)
             app_widget.setAcceptDrops(True)
             app_widget.dragEnterEvent = self.on_drag_on_app_widget
             app_widget.dropEvent = self.on_drop_on_app_widget
@@ -1716,10 +1721,60 @@ class BaseMicroscopeApp(BaseApp):
             widget.setWindowTitle("Preferences")
             widget.setWindowIcon(QtGui.QIcon(str(self.settings_icon_path)))
             layout = QtWidgets.QVBoxLayout(widget)
-            load_widget = self.configuration_handler.new_widget()
-            layout.addWidget(load_widget)
-            layout.addWidget(app_widget)
-            layout.addLayout(hlayout)
+
+            preferences_layout = QtWidgets.QHBoxLayout()
+            preferences_layout.setContentsMargins(0, 0, 0, 0)
+
+            preference_list = self._app_preferences_list = QtWidgets.QListWidget()
+            preference_list.setSelectionMode(
+                QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
+            )
+            preference_list.setMaximumWidth(220)
+            preference_list.setMinimumWidth(180)
+
+            preference_stack = self._app_preferences_stack = QtWidgets.QStackedWidget()
+            preference_list.currentRowChanged.connect(preference_stack.setCurrentIndex)
+
+            app_tab = QtWidgets.QWidget()
+            app_layout = QtWidgets.QVBoxLayout(app_tab)
+            app_layout.addWidget(app_widget)
+            app_layout.addLayout(hlayout)
+            app_layout.addStretch(1)
+            preference_list.addItem("App settings")
+            preference_stack.addWidget(app_tab)
+
+            file_loading_tab = QtWidgets.QWidget()
+            file_loading_layout = QtWidgets.QVBoxLayout(file_loading_tab)
+            file_loading_layout.addWidget(self.configuration_handler.new_widget())
+            file_loading_layout.addWidget(
+                self.configuration_handler.new_setting_mappings_widget()
+            )
+            preference_list.addItem("File loading")
+            preference_stack.addWidget(file_loading_tab)
+
+            components_tab = QtWidgets.QWidget()
+            components_layout = QtWidgets.QVBoxLayout(components_tab)
+            from .component_picker import ComponentPicker
+
+            component_picker = ComponentPicker(self.dynamic_components)
+            components_layout.addWidget(component_picker)
+            preference_list.addItem("Add or remove components")
+            preference_stack.addWidget(components_tab)
+
+            preference_list.addItem("Profiles")
+            preference_stack.addWidget(self.profile_manager.new_preferences_widget())
+
+            preferences_layout.addWidget(preference_list)
+            preferences_layout.addWidget(preference_stack, 1)
+            layout.addLayout(preferences_layout)
+            preference_list.setCurrentRow(0)
+
+        if tab == "components":
+            self._app_preferences_list.setCurrentRow(2)
+        elif tab == "profiles":
+            self._app_preferences_list.setCurrentRow(3)
+        elif tab == "file-loading":
+            self._app_preferences_list.setCurrentRow(1)
 
         self._app_settings_widget.show()
 
