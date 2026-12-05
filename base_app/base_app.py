@@ -98,6 +98,20 @@ class BaseApp(QtCore.QObject):
         super().__init__()
 
         self.icons_path = Path(__file__).parent / "icons"
+        headless = kwargs.get("headless", False)
+        self.enable_console = (
+            False if headless else kwargs.get("enable_console", True)
+        )
+        self.enable_html_handler = (
+            False
+            if headless
+            else kwargs.get(
+                "enable_html_handler",
+                kwargs.get("enable_html_logging", True),
+            )
+        )
+        self._html_handler = None
+        self._html_log_handler = None
 
         self._setup_qtapp(argv)
 
@@ -191,6 +205,35 @@ class BaseApp(QtCore.QObject):
         scheme = {c.value: c for c in QtCore.Qt.ColorScheme}[choice]
         self.qtapp.styleHints().setColorScheme(scheme)
 
+    def close(self) -> None:
+        """Cleanly detach application handlers and close owned top-level widgets."""
+        on_close = getattr(self, "on_close", None)
+        if callable(on_close):
+            on_close()
+
+        root_logger = logging.getLogger()
+        handlers = (
+            getattr(self, "_html_handler", None),
+            getattr(self, "_html_log_handler", None),
+            getattr(self, "log_file_handler", None),
+        )
+        for handler in dict.fromkeys(
+            handler for handler in handlers if handler is not None
+        ):
+            root_logger.removeHandler(handler)
+            handler.close()
+
+        for widget_name in ("console_widget", "logging_widget", "ui"):
+            widget = getattr(self, widget_name, None)
+            if widget is not None:
+                close_event_eater = getattr(widget, "closeEventEater", None)
+                if close_event_eater is not None:
+                    widget.removeEventFilter(close_event_eater)
+                widget.close()
+                widget.deleteLater()
+        self.qtapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        self.qtapp.processEvents()
+
     def exec_(self) -> int:
         return self.qtapp.exec_()
 
@@ -198,6 +241,12 @@ class BaseApp(QtCore.QObject):
         pass
 
     def setup_console_widget(self, kernel: Any = None) -> QtWidgets.QWidget:
+        if not self.enable_console:
+            self.console_widget = QtWidgets.QWidget()
+            self.console_widget.setWindowIcon(
+                QtGui.QIcon(str(self.icons_path / "console_logo.png"))
+            )
+            return self.console_widget
         try:
             self.console_widget = new_console_widget(self, kernel)
         except Exception as err:
@@ -222,9 +271,12 @@ class BaseApp(QtCore.QObject):
         self.logging_widget.setWindowIcon(
             QtGui.QIcon(str(self.icons_path / "log_logo.png"))
         )
-        handler = HtmlHandler(level=logging.DEBUG)
-        handler.new_log_signal.connect(self.logging_widget.on_new_log)
-        logging.getLogger().addHandler(handler)
+        if self.enable_html_handler:
+            handler = HtmlHandler(level=logging.DEBUG)
+            handler.new_log_signal.connect(self.logging_widget.on_new_log)
+            logging.getLogger().addHandler(handler)
+            self._html_handler = handler
+            self._html_log_handler = handler
 
     def settings_save_ini_ask(self, dir: str = None, save_ro: bool = True) -> str:
         """Opens a Save dialogue asking the user to select a save destination and give the save file a filename. Saves settings to an .ini file."""

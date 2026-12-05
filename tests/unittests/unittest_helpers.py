@@ -2,22 +2,28 @@ import logging
 
 from qtpy import QtCore
 
-from ScopeFoundry.base_app.logging_handlers import HtmlHandler, StatusBarHandler
+from ScopeFoundry.base_app.logging_handlers import StatusBarHandler
 
 
 def close_app_widgets(app):
     root_logger = logging.getLogger()
     logging_widget = getattr(app, "logging_widget", None)
-    if logging_widget is not None:
-        for handler in list(root_logger.handlers):
-            if not isinstance(handler, HtmlHandler):
-                continue
+    html_handlers = [
+        getattr(app, "_html_handler", None),
+        getattr(app, "_html_log_handler", None),
+    ]
+    if html_handlers[0] is not None:
+        html_handlers = [html_handlers[0]]
+    for handler in html_handlers:
+        if handler is None:
+            continue
+        if logging_widget is not None:
             try:
                 handler.new_log_signal.disconnect(logging_widget.on_new_log)
             except TypeError:
-                continue
-            root_logger.removeHandler(handler)
-            handler.close()
+                pass
+        root_logger.removeHandler(handler)
+        handler.close()
 
     log_file_handler = getattr(app, "log_file_handler", None)
     if log_file_handler is not None:

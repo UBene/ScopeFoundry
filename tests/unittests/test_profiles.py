@@ -16,7 +16,13 @@ from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 class ProfileTest(unittest.TestCase):
 
     def setUp(self):
-        self.app = BaseMicroscopeApp([])
+        self._working_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._working_dir.cleanup)
+        self.app = BaseMicroscopeApp(
+            [],
+            headless=True,
+            working_dir=Path(self._working_dir.name),
+        )
         self.addCleanup(close_app_widgets, self.app)
         self.ms = self.app.add_measurement(Measure1(self.app))
         self.hw = self.app.add_hardware(Hardware1(self.app))

@@ -84,10 +84,23 @@ class BaseMicroscopeApp(BaseApp):
         super().__init__(argv, **kwargs)
 
         self.settings_icon_path = self.icons_path / "settings_logo.png"
+        confirm_close = kwargs.get("confirm_close")
+        if kwargs.get("headless", False):
+            confirm_close = False
+        elif confirm_close is None:
+            confirm_close = self.qtapp.platformName() != "offscreen"
+        self._confirm_close = bool(confirm_close)
 
         self.implementation_file = get_child_file(self)
         self.implementation_path = self.implementation_file.parent
-        self.docs_path = self.implementation_path / "docs"
+        working_dir = kwargs.get("working_dir")
+        self.working_dir = (
+            Path(working_dir).expanduser().resolve()
+            if working_dir is not None
+            else self.implementation_path
+        )
+        self.working_dir.mkdir(parents=True, exist_ok=True)
+        self.docs_path = self.working_dir / "docs"
         self.microscope_config_path = (
             self.implementation_path / f"{self.implementation_file.stem}.scopefoundry"
         )
@@ -216,9 +229,9 @@ class BaseMicroscopeApp(BaseApp):
                 )
 
     def _setup_settings_operations(self, **kwargs: Any) -> None:
-        initial_save_path = self.implementation_path / "data"
+        initial_save_path = self.working_dir / "data"
         if not initial_save_path.is_dir():
-            initial_save_path.mkdir()
+            initial_save_path.mkdir(parents=True)
         self.save_dir = self.settings.new_file(
             "save_dir", is_dir=True, initial=initial_save_path.as_posix()
         )
@@ -302,9 +315,9 @@ class BaseMicroscopeApp(BaseApp):
         self.show_status_bar_msg(f"Reloaded component {replacement.name}", 5000)
 
     def _setup_log_file_handler(self) -> None:
-        log_path = self.implementation_path / "log"
+        log_path = self.working_dir / "log"
         if not log_path.is_dir():
-            log_path.mkdir()
+            log_path.mkdir(parents=True)
         _fname = f"{self.name}_log_{datetime.datetime.now():%y%m%d_%H%M%S}.txt"
         self.log_file_handler = new_log_file_handler(log_path / _fname)
         logging.getLogger().addHandler(self.log_file_handler)
@@ -331,12 +344,13 @@ class BaseMicroscopeApp(BaseApp):
         self.ui.show()
         self.ui.activateWindow()
 
-        confirm_on_close(
-            widget=self.ui,
-            title=f"Close {self.name}?",
-            message=f"Do you wish to shut down {self.name}",
-            func_on_close=self.on_close,
-        )
+        if getattr(self, "_confirm_close", True):
+            confirm_on_close(
+                widget=self.ui,
+                title=f"Close {self.name}?",
+                message=f"Do you wish to shut down {self.name}",
+                func_on_close=self.on_close,
+            )
         handler = StatusBarHandler(logging.INFO, self.show_status_bar_msg)
         self.log.addHandler(handler)
 

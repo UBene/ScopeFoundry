@@ -46,7 +46,11 @@ class SettingsIOTest(unittest.TestCase):
             "ScopeFoundry.base_app.base_microscope_app.get_child_file",
             return_value=Path(self._app_implementation_dir.name) / "t.py",
         ):
-            self.app = BaseMicroscopeApp([])
+            self.app = BaseMicroscopeApp(
+                [],
+                headless=True,
+                working_dir=Path(self._app_implementation_dir.name),
+            )
         self.addCleanup(close_app_widgets, self.app)
         self.app.microscope_config_path = (
             Path(self._app_implementation_dir.name) / "t.scopefoundry"
@@ -57,6 +61,30 @@ class SettingsIOTest(unittest.TestCase):
 
         self.mms = self.ms.settings
         self.hws = self.hw.settings
+
+    def test_granular_headless_kwargs(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            working_dir = Path(temp_dir)
+            with patch(
+                "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+                return_value=working_dir / "headless_app.py",
+            ):
+                app = BaseMicroscopeApp(
+                    [],
+                    working_dir=working_dir,
+                    enable_console=False,
+                    confirm_close=False,
+                    enable_html_handler=False,
+                )
+            self.addCleanup(close_app_widgets, app)
+
+            self.assertEqual(app.working_dir, working_dir.resolve())
+            self.assertFalse(app.enable_console)
+            self.assertFalse(app.enable_html_handler)
+            self.assertIsNone(app._html_handler)
+            self.assertFalse(app._confirm_close)
+            self.assertTrue((working_dir / "data").is_dir())
+            self.assertTrue((working_dir / "log").is_dir())
 
     def test_missing_scopefoundry_config_is_created_with_defaults(self):
         config = json.loads(self.app.microscope_config_path.read_text(encoding="utf-8"))

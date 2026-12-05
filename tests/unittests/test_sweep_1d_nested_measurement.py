@@ -1,5 +1,7 @@
 import time
 import unittest
+import tempfile
+from pathlib import Path
 
 from ScopeFoundry import BaseMicroscopeApp, Measurement, Sweep1D
 from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
@@ -43,7 +45,13 @@ class NestedWaitSweep1D(Sweep1D):
 
 class TestSweep1DNestedMeasurement(unittest.TestCase):
     def test_repeated_nested_start_and_wait(self):
-        app = BaseMicroscopeApp([])
+        working_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(working_dir.cleanup)
+        app = BaseMicroscopeApp(
+            [],
+            headless=True,
+            working_dir=Path(working_dir.name),
+        )
         self.addCleanup(close_app_widgets, app)
         nested = QuickNestedMeasurement(app)
         sweep = NestedWaitSweep1D(app, nested, repetitions=30)

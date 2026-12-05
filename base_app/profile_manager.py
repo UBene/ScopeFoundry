@@ -205,9 +205,8 @@ class ProfileManager:
         )
 
     def _profiles_dir_for_app(self) -> Path:
-        return self.app.implementation_path / (
-            self.app.implementation_file.stem + "_profiles"
-        )
+        base_path = self.app.working_dir
+        return base_path / (self.app.implementation_file.stem + "_profiles")
 
     def _app_implementation_ini_files(self) -> list[Path]:
         return sorted(
@@ -398,9 +397,7 @@ class ProfileManager:
             startup_profile_selector.blockSignals(False)
 
         def set_startup_profile(index):
-            self._set_startup_profile(
-                startup_profile_selector.itemData(index) or ""
-            )
+            self._set_startup_profile(startup_profile_selector.itemData(index) or "")
 
         startup_profile_selector.currentIndexChanged.connect(set_startup_profile)
         form.addRow("Run at startup:", startup_profile_selector)
