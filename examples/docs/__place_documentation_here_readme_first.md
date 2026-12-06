@@ -6,6 +6,8 @@
 
 ## Settings
 
+ - *wheel manipulation*: Allows the mouse wheel to manipulate the values of settings.
+
  - *save_dir*: None
 
  - *sample*: None
