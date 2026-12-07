@@ -163,7 +163,7 @@ def reload_component(app, component, kind):
     
     add = app.add_hardware if kind == "hardware" else app.add_measurement
     remove = app.remove_hardware if kind == "hardware" else app.remove_measurement
-    history = app.profile_manager.history
+    history = app.state_history
     snapshot = history.save_snapshot(f"Before reload {kind} {name}")
     stop(component, kind)
     remove(name)

@@ -27,7 +27,7 @@ from ScopeFoundry.base_app.component_picker import (
     SavedComponentsEditor,
     available_component_name,
 )
-from ScopeFoundry.base_app.profile_manager import ProfileManager
+from ScopeFoundry.base_app.profile_ui import ProfileUI
 from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 
 
@@ -98,7 +98,7 @@ class DynamicComponentsTest(unittest.TestCase):
         implementation.start()
         self.addCleanup(implementation.stop)
         startup = patch.object(
-            ProfileManager,
+            ProfileUI,
             "initialize_startup_profile",
             profile_callback or (lambda _self: None),
         )

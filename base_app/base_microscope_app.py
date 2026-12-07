@@ -37,6 +37,9 @@ from ScopeFoundry.operations import Operation, Operations
 from .base_app import BaseApp
 from .configuration_handler import ConfigurationHandler
 from .profile_manager import ProfileManager
+from .profile_ui import ProfileUI
+from .state_history import StateHistoryManager
+from .state_history_ui import StateHistoryUI
 
 # useful for developing - may cause problems:
 from .base_microscope_app_mdi import Ui_MainWindow
@@ -112,7 +115,19 @@ class BaseMicroscopeApp(BaseApp):
         # objects to overwrite and populate with setup function.
         self.hardware: Dict[str, HardwareProtocol] = OrderedAttrDict()
         self.measurements: Dict[str, MeasurementProtocol] = OrderedAttrDict()
-        self.profile_manager = ProfileManager(self)
+        self.profile_manager = ProfileManager(
+            self,
+            self.working_dir / (self.implementation_file.stem + "_profiles"),
+        )
+        self.profile_ui = ProfileUI(self, self.profile_manager)
+        history_dir = self.profile_manager.store.profiles_dir / "history"
+        self.state_history = StateHistoryManager(self, history_dir)
+        self.state_history_ui = StateHistoryUI(
+            self,
+            history_dir,
+            manager=self.state_history,
+        )
+        self.profile_ui.history = self.state_history_ui
         self.logo_path = str(self.icons_path / "scopefoundry_logo2B_1024.png")
         self.quickbar = None  # also with self.add_quickbar
 
@@ -133,7 +148,7 @@ class BaseMicroscopeApp(BaseApp):
         self._setup_ui_logo()
         self._add_docs_to_help_menu()
         self.dynamic_components.restore()
-        self.profile_manager.initialize_startup_profile()
+        self.profile_ui.initialize_startup_profile()
 
         # self.snippets = {}
         # self.descriptive_snippets = ()
@@ -164,7 +179,7 @@ class BaseMicroscopeApp(BaseApp):
 
     def add_setting_path(self, lq: LoggedQuantity) -> None:
         super().add_setting_path(lq)
-        if not hasattr(self, "profile_manager"):
+        if not hasattr(self, "profile_ui"):
             return
         profile_action_text = "Save current value to profile..."
         remove_profile_action_text = "Remove saved value from profile..."
@@ -179,7 +194,7 @@ class BaseMicroscopeApp(BaseApp):
             lq.actions.append(
                 (
                     profile_action_text,
-                    partial(self.profile_manager.save_setting_to_profile, lq.path),
+                    partial(self.profile_ui.save_setting_to_profile, lq.path),
                 )
             )
         if (
@@ -193,7 +208,7 @@ class BaseMicroscopeApp(BaseApp):
             lq.actions.append(
                 (
                     remove_profile_action_text,
-                    partial(self.profile_manager.remove_setting_from_profile, lq.path),
+                    partial(self.profile_ui.remove_setting_from_profile, lq.path),
                 )
             )
         if not lq.ro and self._save_ui_lq_change_snapshot not in lq.ui_listeners:
@@ -215,18 +230,16 @@ class BaseMicroscopeApp(BaseApp):
         if path.endswith("/activation") and path.startswith("mm/"):
             mm = path.split("/")[1]
             if new_value:
-                self.profile_manager.history.save_snapshot(f"{mm} started")
+                self.state_history.save_snapshot(f"{mm} started")
             else:
-                self.profile_manager.history.save_snapshot(f"{mm} stopped")
+                self.state_history.save_snapshot(f"{mm} stopped")
         else:
             if isinstance(new_value, float):
-                self.profile_manager.history.save_snapshot(
+                self.state_history.save_snapshot(
                     f"{path} {round(old_value, 6)} -> {round(new_value, 6)}"
                 )
             else:
-                self.profile_manager.history.save_snapshot(
-                    f"{path} {old_value} -> {new_value}"
-                )
+                self.state_history.save_snapshot(f"{path} {old_value} -> {new_value}")
 
     def _setup_settings_operations(self, **kwargs: Any) -> None:
         initial_save_path = self.working_dir / "data"
@@ -518,7 +531,7 @@ class BaseMicroscopeApp(BaseApp):
         self.ui.action_about.triggered.connect(self.on_about)
         # Refer to existing ui object:
         self.menubar = self.ui.menuWindow
-        self.profile_manager.setup_menu(self.ui.menubar)
+        self.profile_ui.setup_menu(self.ui.menubar)
 
         self.ui.menuAdvanced.addAction(
             "new hardware", partial(self.start_tools, "new hardware")
@@ -909,8 +922,8 @@ class BaseMicroscopeApp(BaseApp):
 
     def on_close(self) -> None:
         self.log.info("on_close")
-        self.profile_manager.history.save_snapshot("Application closing")
-        self.profile_manager.history.trim_history_dir()
+        self.state_history.save_snapshot("Application closing")
+        self.state_history.trim_history_dir()
         for hw in self.hardware.values():
             self.log.info(f"disconnecting {hw.name}")
             try:
@@ -1305,7 +1318,7 @@ class BaseMicroscopeApp(BaseApp):
             / f"{datetime.datetime.now():%y%m%d_%H%M%S}_settings.ini"
         )
         self.settings_save_ini(fname)
-        self.profile_manager.history.save_snapshot("Settings autosaved")
+        self.state_history.save_snapshot("Settings autosaved")
 
     def settings_load_last(self) -> None:
         """
@@ -1575,14 +1588,25 @@ class BaseMicroscopeApp(BaseApp):
 
     def save_window_positions_json(self, fname: str) -> None:
         positions = self.get_window_positions()
+        self.save_window_positions_file(fname, positions)
+
+    def save_window_positions_file(
+        self,
+        fname: str,
+        positions: Dict[str, Any],
+    ) -> None:
         with open(fname, "w") as outfile:
             json.dump(positions, outfile, indent=4)
+
+    def read_window_positions_file(self, fname: str) -> Dict[str, Any]:
+        with open(fname, "r") as infile:
+            positions = json.load(infile)
+        return positions if isinstance(positions, dict) else {}
 
     def load_window_positions_json(
         self, fname: str, adjust_main_window_size: bool = True
     ) -> None:
-        with open(fname, "r") as infile:
-            positions = json.load(infile)
+        positions = self.read_window_positions_file(fname)
         self.set_window_positions(positions, adjust_main_window_size)
 
     def window_positions_load_dialog(self) -> None:
@@ -1776,7 +1800,7 @@ class BaseMicroscopeApp(BaseApp):
             preference_stack.addWidget(components_tab)
 
             preference_list.addItem("Profiles")
-            preference_stack.addWidget(self.profile_manager.new_preferences_widget())
+            preference_stack.addWidget(self.profile_ui.new_preferences_widget())
 
             preferences_layout.addWidget(preference_list)
             preferences_layout.addWidget(preference_stack, 1)
