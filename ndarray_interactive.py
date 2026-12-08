@@ -61,7 +61,7 @@ class NumpyQTableModel(QtCore.QAbstractTableModel):
         else:
             self._array = narray.view()
         if len(self._array.shape) == 1:
-            self._array.shape=self._array.shape +(1,) # view as 2D
+            self._array = self._array.reshape(self._array.shape + (1,)) # view as 2D
         if self.transpose:
             self._array = self._array.T
         self.layoutChanged.emit()
