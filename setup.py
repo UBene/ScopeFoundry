@@ -80,5 +80,5 @@ setup(
         "pyqtgraph",
         "ipython",
     ],
-    extras_require={"all": ["qtconsole", "pyqtdarktheme"]},
+    extras_require={"all": ["qtconsole", "pyqtdarktheme", "matplotlib"]},
 )

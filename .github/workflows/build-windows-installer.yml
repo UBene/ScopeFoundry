@@ -3,9 +3,6 @@ name: Build Windows installer
 on:
   workflow_dispatch:
   push:
-    branches:
-      - master
-      - main
     tags:
       - "v*"
 
@@ -15,27 +12,41 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 60
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Stage installer files
         shell: pwsh
         run: |
-          $excludeDirectories = @(
+          $excludeNames = @(
             ".git",
             ".github",
             "build",
             "dist",
-            ".pytest_cache"
+            ".pytest_cache",
+            "uv_installers"
           )
-          New-Item -ItemType Directory -Force -Path "installer/staging" | Out-Null
+          $staging = "uv_installers/staging"
+          $package = Join-Path $staging "ScopeFoundry"
+          Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
           Get-ChildItem -Force -Path "." | Where-Object {
-            $_.Name -notin $excludeDirectories
+            $_.Name -notin $excludeNames
           } | ForEach-Object {
             Copy-Item -LiteralPath $_.FullName `
-              -Destination "installer/staging" `
+              -Destination $package `
+              -Recurse -Force
+          }
+          $packageUvInstallers = Join-Path $package "uv_installers"
+          New-Item -ItemType Directory -Force -Path $packageUvInstallers | Out-Null
+          Get-ChildItem -Force -Path "uv_installers" | Where-Object {
+            $_.Name -ne "staging"
+          } | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName `
+              -Destination $packageUvInstallers `
               -Recurse -Force
           }
 
@@ -50,11 +61,29 @@ jobs:
           if (-not (Test-Path $iscc)) {
             throw "Inno Setup compiler not found at $iscc"
           }
+          $setupMatch = [regex]::Match(
+            (Get-Content -Raw -LiteralPath "setup.py"),
+            'version\s*=\s*"([^"]+)"'
+          )
+          if (-not $setupMatch.Success) {
+            throw "Could not determine the ScopeFoundry version from setup.py"
+          }
+          $version = $setupMatch.Groups[1].Value
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $version = "${{ github.ref_name }}".TrimStart("v")
+          }
+          Write-Host "Building ScopeFoundry $version"
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
-          & $iscc "installer/scopefoundry.iss"
+          & $iscc "/DAppVersion=$version" "uv_installers/scopefoundry.iss"
           if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup compilation failed"
           }
+          $versionedInstaller = "dist/ScopeFoundry-Setup-$version.exe"
+          if (-not (Test-Path $versionedInstaller)) {
+            throw "Versioned installer not found at $versionedInstaller"
+          }
+          Copy-Item -LiteralPath $versionedInstaller `
+            -Destination "dist/ScopeFoundry-Setup.exe"
 
       - name: Create checksums
         shell: pwsh
@@ -66,7 +95,7 @@ jobs:
           }
 
       - name: Upload installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ScopeFoundry-Windows-Installer
           path: |
@@ -77,8 +106,9 @@ jobs:
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
+          make_latest: true
           files: |
             dist/*.exe
             dist/*.sha256

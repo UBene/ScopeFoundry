@@ -1,11 +1,12 @@
 #define AppName "ScopeFoundry"
-#define AppVersion "0.2.0"
+#ifndef AppVersion
+#define AppVersion "2.4.1"
+#endif
 
 [Setup]
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=trovatello-lab
-AppURL=https://github.com/trovatello-lab/scopefoundry
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 UninstallDisplayIcon={app}\ScopeFoundry\uv_installers\install_windows.bat
@@ -19,7 +20,7 @@ PrivilegesRequired=lowest
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "staging\*"; DestDir: "{app}"; Flags: ignoreversion recursesort
+Source: "staging\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs sortfilesbyname
 
 [Icons]
 Name: "{autodesktop}\QUAN2M"; Filename: "{app}\launch_QUAN2M.bat"; WorkingDir: "{app}"
