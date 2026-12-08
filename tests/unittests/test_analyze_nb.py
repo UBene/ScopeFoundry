@@ -37,7 +37,11 @@ class AnalyzeNBTest(unittest.TestCase):
         self.root = Path(self.temp_dir.name)
 
     def make_app(self, app_class=BaseMicroscopeApp):
-        app = app_class([])
+        app = app_class(
+            [],
+            headless=True,
+            working_dir=self.root,
+        )
         app.add_measurement(IpynbAnalysisMeasurement(app))
         self.addCleanup(close_app_widgets, app)
         return app

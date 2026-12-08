@@ -205,6 +205,12 @@ class ProfileManagerTest(unittest.TestCase):
             DEFAULT_PROFILE_METADATA,
         )
 
+    def test_default_metadata_is_used_when_profile_name_is_none(self):
+        self.assertEqual(
+            self.module.read_metadata(None),
+            DEFAULT_PROFILE_METADATA,
+        )
+
     def test_setting_update_and_removal_use_profile_store(self):
         self.module.save("profile", setting_paths=["app/sample"])
 

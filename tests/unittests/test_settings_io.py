@@ -55,6 +55,8 @@ class SettingsIOTest(unittest.TestCase):
         self.app.microscope_config_path = (
             Path(self._app_implementation_dir.name) / "t.scopefoundry"
         )
+        self.app.configuration_handler.set_setting_path_mappings({})
+        self.app.configuration_handler.set_ignored_missing_settings([])
         self.ms = self.app.add_measurement(Measure1(self.app))
         self.hw = self.app.add_hardware(Hardware1(self.app))
         self.root = Path(__file__).parent

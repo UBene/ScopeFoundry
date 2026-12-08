@@ -111,8 +111,10 @@ class ProfileStore:
 
     def read_metadata(self, name: str) -> Dict[str, Any]:
         metadata = dict(DEFAULT_PROFILE_METADATA)
+        if not name:
+            return metadata
         path = self.profile_dir(name) / "metadata.json"
-        if not name or not path.is_file():
+        if not path.is_file():
             return metadata
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))

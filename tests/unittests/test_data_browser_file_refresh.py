@@ -11,6 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from qtpy import QtCore, QtWidgets
 
 from ScopeFoundry.data_browser import DataBrowser
+from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 
 
 def _pump_events(qtapp, duration=0.35):
@@ -40,7 +41,11 @@ class TestDataBrowserFileRefresh(unittest.TestCase):
         (self.sub_dir / "sub_initial.txt").write_text("sub")
 
         with patch.object(sys, "argv", ["test"]):
-            self.app = DataBrowser(["test"])
+            self.app = DataBrowser(
+                ["test"],
+                headless=True,
+                working_dir=self.root_dir,
+            )
         # Disable Qt's OS file watcher to deterministically simulate network / WSL / FUSE mounts
         self.app.fs_model.setOption(
             QtWidgets.QFileSystemModel.Option.DontWatchForChanges, True
@@ -53,8 +58,7 @@ class TestDataBrowserFileRefresh(unittest.TestCase):
         self.app._stop_file_refresh()
         self.app.tree_view.setModel(None)
         self.app.fs_model.deleteLater()
-        self.app.ui.close()
-        self.app.ui.deleteLater()
+        close_app_widgets(self.app)
         _pump_events(self.app.qtapp, 0.1)
         self.tmp.cleanup()
 

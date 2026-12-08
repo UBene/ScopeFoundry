@@ -220,13 +220,21 @@ class ProfileTest(unittest.TestCase):
 
             tree = editor.findChild(QtWidgets.QTreeWidget)
             items = {}
-            iterator = QtWidgets.QTreeWidgetItemIterator(tree)
-            while iterator.value():
-                item = iterator.value()
-                path = item.data(0, QtCore.Qt.ItemDataRole.UserRole)
-                if path:
-                    items[path] = item
-                iterator += 1
+
+            def walk_tree_items(item):
+                yield item
+                for child_index in range(item.childCount()):
+                    yield from walk_tree_items(item.child(child_index))
+
+            top_level_items = (
+                tree.topLevelItem(index)
+                for index in range(tree.topLevelItemCount())
+            )
+            for top_level_item in top_level_items:
+                for item in walk_tree_items(top_level_item):
+                    path = item.data(0, QtCore.Qt.ItemDataRole.UserRole)
+                    if path:
+                        items[path] = item
             checked = QtCore.Qt.CheckState.Checked
             choices = items["hw/hardware1/choices"]
             self.assertEqual(choices.checkState(0), checked)
@@ -305,9 +313,15 @@ class ProfileTest(unittest.TestCase):
             for index in range(history.max_entries + 1):
                 self.hws["choices"] = index % 4
                 history.save_snapshot(f"checkpoint {index}")
-            self.assertEqual(len(history._entry_paths()), history.max_entries)
+            self.assertEqual(
+                len(history.manager.entry_paths()),
+                history.max_entries,
+            )
             reloaded_history = StateHistoryUI(self.app, history.history_dir)
-            self.assertEqual(len(reloaded_history._entry_paths()), history.max_entries)
+            self.assertEqual(
+                len(reloaded_history.manager.entry_paths()),
+                history.max_entries,
+            )
 
     def test_history_menu_item_restores_snapshot(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -365,12 +379,14 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(self.app.settings["sample"], "changed")
 
     def test_nested_measurement_start_skips_history(self):
-        history = self.app.profile_ui.history
         nested = self.app.measurements["measure1"]
         with (
             patch.object(nested, "_start") as start_measurement,
             patch.object(nested, "is_measuring", side_effect=[True, False]),
-            patch.object(history, "save_snapshot") as save_snapshot,
+            patch.object(
+                self.app.state_history,
+                "save_snapshot",
+            ) as save_snapshot,
         ):
             self.ms.start_nested_measure_and_wait(nested)
 
@@ -378,10 +394,12 @@ class ProfileTest(unittest.TestCase):
         save_snapshot.assert_not_called()
 
     def test_settings_autosave_records_history(self):
-        history = self.app.profile_ui.history
         with (
             patch.object(self.app, "settings_save_ini") as save_settings,
-            patch.object(history, "save_snapshot") as save_snapshot,
+            patch.object(
+                self.app.state_history,
+                "save_snapshot",
+            ) as save_snapshot,
         ):
             self.app.settings_auto_save_ini()
 
@@ -389,9 +407,11 @@ class ProfileTest(unittest.TestCase):
         save_snapshot.assert_called_once_with("Settings autosaved")
 
     def test_app_close_records_history_before_disconnect(self):
-        history = self.app.profile_ui.history
         with (
-            patch.object(history, "save_snapshot") as save_snapshot,
+            patch.object(
+                self.app.state_history,
+                "save_snapshot",
+            ) as save_snapshot,
             patch.object(
                 self.hw.settings, "disconnect_all_from_hardware"
             ) as disconnect,
