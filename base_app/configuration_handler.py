@@ -7,7 +7,7 @@ from typing import Any, Dict
 
 from qtpy import QtCore, QtWidgets
 
-VERSION = "240"  # Change this when the configuration format changes to the ScopeFoundry release version
+VERSION = "241"  # Change this when the configuration format changes to the ScopeFoundry release version
 NEVER = "never"
 MODERATE = "moderate"
 STRICT = "strict"
@@ -73,7 +73,9 @@ class ConfigurationHandler(QtCore.QObject):
                 }
             ],
             "ignored_missing_settings": [],
-            "setting_path_mappings": {},
+            "setting_path_mappings": {
+                "app/ipynb_option": "mm/ipynb_analysis/ipynb_option"
+            },
             "configuration_format_version": VERSION,
         }
 
@@ -301,7 +303,9 @@ class ConfigurationHandler(QtCore.QObject):
         layout.addWidget(mapping_table)
 
         layout.addWidget(QtWidgets.QLabel("Always ignored settings"))
-        ignored_table = QtWidgets.QTableWidget(len(self.get_ignored_missing_settings()), 2)
+        ignored_table = QtWidgets.QTableWidget(
+            len(self.get_ignored_missing_settings()), 2
+        )
         ignored_table.setHorizontalHeaderLabels(["setting path", ""])
         ignored_table.horizontalHeader().setStretchLastSection(True)
 
@@ -313,7 +317,9 @@ class ConfigurationHandler(QtCore.QObject):
                 item.setFlags(item.flags() & ~QtCore.Qt.ItemIsEditable)
                 ignored_table.setItem(row, 0, item)
                 remove = QtWidgets.QPushButton("Remove")
-                remove.clicked.connect(partial(self._remove_ignored_setting, path, ignored_table))
+                remove.clicked.connect(
+                    partial(self._remove_ignored_setting, path, ignored_table)
+                )
                 ignored_table.setCellWidget(row, 1, remove)
             ignored_table.resizeColumnsToContents()
 
@@ -322,7 +328,9 @@ class ConfigurationHandler(QtCore.QObject):
         layout.addStretch(1)
         return group
 
-    def _remove_setting_mapping(self, old_path: str, table: QtWidgets.QTableWidget) -> None:
+    def _remove_setting_mapping(
+        self, old_path: str, table: QtWidgets.QTableWidget
+    ) -> None:
         mappings = self.get_setting_path_mappings()
         mappings.pop(old_path, None)
         self.set_setting_path_mappings(mappings)
@@ -332,7 +340,9 @@ class ConfigurationHandler(QtCore.QObject):
             table.setItem(row, 0, QtWidgets.QTableWidgetItem(mapped_old))
             table.setItem(row, 1, QtWidgets.QTableWidgetItem(mapped_new))
             remove = QtWidgets.QPushButton("Remove")
-            remove.clicked.connect(partial(self._remove_setting_mapping, mapped_old, table))
+            remove.clicked.connect(
+                partial(self._remove_setting_mapping, mapped_old, table)
+            )
             table.setCellWidget(row, 2, remove)
 
     def _remove_ignored_setting(self, path: str, table: QtWidgets.QTableWidget) -> None:
