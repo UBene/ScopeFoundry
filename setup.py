@@ -15,6 +15,8 @@ setup(
     package_dir={"ScopeFoundry": "."},
     packages=[
         "ScopeFoundry",
+        "ScopeFoundry._resources",
+        "ScopeFoundry._resources.skills",
         "ScopeFoundry.base_app",
         "ScopeFoundry.base_app.icons",
         "ScopeFoundry.controlling",
@@ -52,6 +54,8 @@ setup(
         "ScopeFoundry.tools.pages",
     ],
     package_data={
+        "ScopeFoundry._resources": ["README.md"],
+        "ScopeFoundry._resources.skills": ["scopefoundry-components-v*/SKILL.md"],
         "": [
             "*.ui",
             "*.icns",
@@ -62,13 +66,10 @@ setup(
             # for ScopeFoundry tools
             "_LICENSE",
             "*.md",
-            "**/default_settings.ini",
-            "**/defaults.ini",
-            "**/sweep_h_centers.json",
             "**/.gitignore",
             # for docs
             "*links.json",
-        ]
+        ],
     },
     install_requires=[
         "numpy",

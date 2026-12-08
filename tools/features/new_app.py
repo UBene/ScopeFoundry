@@ -33,7 +33,7 @@ def copy_scopefoundry_examples() -> None:
 
     for file_path in source_dir.rglob("*"):
         if file_path.is_file():
-            if file_path.suffix not in (".py", ".ini", ".json"):
+            if file_path.suffix not in (".py", ".ini", ".json", ".md"):
                 continue
             relative_path = file_path.relative_to(source_dir)
             dest_file_path = dest_dir / relative_path
@@ -45,8 +45,11 @@ def copy_scopefoundry_examples() -> None:
             dest_file_path.parent.mkdir(parents=True, exist_ok=True)
 
             shutil.copy2(file_path, dest_file_path)
-            convert_import_statements(dest_file_path)
-            print(f"Copied {file_path} to {dest_file_path} and adjusted imports")
+            if file_path.suffix == ".py":
+                convert_import_statements(dest_file_path)
+                print(f"Copied {file_path} to {dest_file_path} and adjusted imports")
+            else:
+                print(f"Copied {file_path} to {dest_file_path}")
 
 
 def new_app() -> str:

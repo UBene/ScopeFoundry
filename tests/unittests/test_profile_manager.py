@@ -49,6 +49,7 @@ class _FakeApp:
         self.positions_load_error = None
         self.positions = {"main": {"geometry": [0, 0, 800, 600]}}
         self.configuration_handler = _FakeConfiguration()
+        self.saved_settings_calls = []
 
     def get_setting_paths(self):
         return list(self._setting_paths)
@@ -89,6 +90,7 @@ class _FakeApp:
         return settings
 
     def settings_save_dict(self, path, settings):
+        self.saved_settings_calls.append((Path(path), dict(settings)))
         config = configparser.ConfigParser(interpolation=None)
         config.optionxform = str
         for setting_path, value in settings.items():
@@ -126,6 +128,16 @@ class ProfileManagerTest(unittest.TestCase):
 
         with self.assertRaises(ProfileDuplicateError):
             self.module.save("profile", setting_paths=["app/sample"])
+
+    def test_start_up_save_uses_application_settings_adapter(self):
+        self.module.save("start_up", setting_paths=["app/sample"])
+
+        profile_dir = Path(self.temp_dir.name) / "profiles" / "start_up"
+        self.assertTrue((profile_dir / "settings.ini").is_file())
+        self.assertTrue((profile_dir / "window_positions.json").is_file())
+        self.assertTrue(
+            any(path.name == "settings.ini" for path, _settings in self.app.saved_settings_calls)
+        )
 
     def test_update_preserves_existing_profile_metadata(self):
         self.module.save("profile", setting_paths=["app/sample"])

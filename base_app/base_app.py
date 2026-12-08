@@ -402,7 +402,7 @@ class BaseApp(QtCore.QObject):
         ==============  =========  ==============================================
         """
         settings = self.read_settings(None, True)
-        ini_io.save_settings(fname, settings)
+        self.settings_save_dict(fname, settings)
 
         if not save_ro:
             settings = {k: v for k, v in settings.items() if not self.get_lq(k).ro}
@@ -410,6 +410,14 @@ class BaseApp(QtCore.QObject):
         self.propose_settings_values(Path(fname).name, settings)
 
         self.log.info(f"ini settings saved to {fname} str")
+
+    def settings_save_dict(
+        self,
+        fname: str,
+        settings: Dict[str, Any],
+    ) -> None:
+        """Save an already-resolved setting dictionary to an INI file."""
+        ini_io.save_settings(fname, settings)
 
     def settings_load_ini(self, fname: str) -> Dict[str, Any]:
         """
