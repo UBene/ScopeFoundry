@@ -1,31 +1,70 @@
-ScopeFoundry
-============
+# ScopeFoundry
 
 A Python platform for controlling custom laboratory experiments.
 
 <http://www.scopefoundry.org>
 
-Requirements
-------------
+## Requirements
 
 * Python 3.8+ (Currently tested with 3.10, 3.13, 3.14)
-* qtpy with any Qt-binding: PyQt6, PySide6
-* NumPy 1.24+
-* PyQtGraph
-* h5py
 
 _Optional:_
 
 * qtconsole
-* pyqtdarktheme
+* pyqtdarktheme (for dark mode on windows 10 or lower)
+* matplotlib
 
-Documentation
--------------
+## Installation with uv
 
-See <http://www.scopefoundry.org>
+We now recommend uv for Python environment management.
 
-Installation
-------------
+If you are porting from ScopeFoundry 2.4.0 or lower, back up `your_project_folder`
+before running the installer inside it.
+
+### Windows - Installer (experimental)
+
+For Windows, download the latest installer and place it in `your_project_folder`
+before running it:
+
+<https://github.com/ScopeFoundry/ScopeFoundry/releases/latest/download/ScopeFoundry-Setup.exe>
+
+### Other platforms
+
+The installer is roughly equivalent to the following steps:
+
+
+```sh
+cd your_project_folder
+```
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if it is not already available.
+
+Initialize the project with Python 3.14, add ScopeFoundry and PyQt6, and create
+the initialize the  application:
+
+```sh
+uv init --python 3.14 --no-package
+uv add ScopeFoundry
+uv run python -m ScopeFoundry init
+```
+
+Start the application:
+
+```sh
+uv run python fancy_app.py
+```
+
+We recommend [Visual Studio Code](https://code.visualstudio.com/download) for
+code editing and AI-assisted development extensions.
+
+### Upgrade
+
+```sh
+uv sync --upgrade-package ScopeFoundry
+```
+
+## Legacy (pip/anaconda)
+
 
 #### If you have all the requirements
 
@@ -136,3 +175,8 @@ Edward S. Barnard <esbarnard@lbl.gov>
 * Alan Buckley
 * Peter Ercius
 * Mark Hager
+
+
+## Documentation
+
+See <http://www.scopefoundry.org>

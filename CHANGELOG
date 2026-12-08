@@ -1,5 +1,17 @@
 ScopeFoundry 2.4.0 2026-12-03
 
+	* Features
+		- [windows-installer, and its github action] added, a new installer is generated and attached to release files on github when a git version tag is commited.
+		- README.md now recommends python environments management with uv.
+
+	* Fixes:
+		- [profiles/history] fixed creating a new profile to load default metadata without treating `None` as a profile directory name; CI coverage now uses the public state-history manager API and mocks the core history service used by autosave, close, and nested measurements.
+		- [unittests] fixes Issue #92 and implements and finalizes #58, added ADR 0005 to guide the agents for future unittests.
+		- [ndarray_interactive] updated deprecated numpy API.
+
+
+ScopeFoundry 2.4.0 2026-12-03
+
 	* Features added:
 		- [base_microscope_app] added a component picker for dynamic adding and removing components.
 		- [component hidding] Measurements and Hardwares can now be hidden. For measurements added initially_hidden their UI will be loaded on unhide, which significantly reduces start up time of large apps.
