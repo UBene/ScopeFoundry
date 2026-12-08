@@ -23,6 +23,8 @@ uv add ScopeFoundry
 
 echo "Initializing ScopeFoundry..."
 uv run python -m ScopeFoundry init
+echo "Synchronizing ScopeFoundry Skills..."
+uv run python -m ScopeFoundry update-skills
 rm -f README.md
 rm -rf src
 

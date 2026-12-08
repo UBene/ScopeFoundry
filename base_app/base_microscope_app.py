@@ -16,7 +16,6 @@ from qtpy import QtCore, QtGui, QtWidgets
 
 from ScopeFoundry import h5_io, ini_io
 from ScopeFoundry.base_app.auto_color import auto_color
-from ScopeFoundry.base_app.skill_sync import sync_shipped_skills
 from ScopeFoundry.dynamical_widgets import new_tree_widget, new_widget
 from ScopeFoundry.dynamical_widgets.tree_widget import SearchField
 from ScopeFoundry.helper_funcs import (
@@ -97,13 +96,6 @@ class BaseMicroscopeApp(BaseApp):
 
         self.implementation_file = get_child_file(self)
         self.implementation_path = self.implementation_file.parent
-        try:
-            sync_shipped_skills(self.implementation_path, logger=self.log)
-        except Exception as err:
-            self.log.warning(
-                "ScopeFoundry Skill synchronization failed: %s",
-                err,
-            )
         working_dir = kwargs.get("working_dir")
         self.working_dir = (
             Path(working_dir).expanduser().resolve()

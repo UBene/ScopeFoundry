@@ -46,6 +46,7 @@ the initialize the  application:
 uv init --python 3.14 --no-package
 uv add ScopeFoundry
 uv run python -m ScopeFoundry init
+uv run python -m ScopeFoundry update-skills
 ```
 
 Start the application:
@@ -61,6 +62,7 @@ code editing and AI-assisted development extensions.
 
 ```sh
 uv sync --upgrade-package ScopeFoundry
+uv run python -m ScopeFoundry update-skills
 ```
 
 ## Legacy (pip/anaconda)

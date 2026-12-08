@@ -39,6 +39,9 @@ try { ^
   Write-Host 'Initializing ScopeFoundry...'; ^
   & $uvPath run python -m ScopeFoundry init; ^
   if ($LASTEXITCODE -ne 0) { throw \"ScopeFoundry initialization failed with exit code $LASTEXITCODE.\" }; ^
+  Write-Host 'Synchronizing ScopeFoundry Skills...'; ^
+  & $uvPath run python -m ScopeFoundry update-skills; ^
+  if ($LASTEXITCODE -ne 0) { throw \"ScopeFoundry Skill synchronization failed with exit code $LASTEXITCODE.\" }; ^
   Remove-Item -LiteralPath 'README.md' -Force -ErrorAction SilentlyContinue; ^
   Remove-Item -LiteralPath 'src' -Recurse -Force -ErrorAction SilentlyContinue ^
 } finally { Pop-Location }; ^
