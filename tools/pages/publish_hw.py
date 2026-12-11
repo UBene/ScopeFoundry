@@ -21,8 +21,8 @@ def is_folder_in_path(folder_name: str, path: Path) -> bool:
     return (path / folder_name).is_dir()
 
 
-def make_hw_location_guess():
-    root = Path.cwd()
+def make_hw_location_guess(project_folder=None):
+    root = Path(project_folder).expanduser().resolve() if project_folder else Path.cwd()
     if is_folder_in_path("ScopeFoundryHW", root.parent):
         return str(root.parent / "ScopeFoundryHW")
     elif is_folder_in_path("ScopeFoundryHW", root):
@@ -39,7 +39,9 @@ class PublishHW(Page):
 
         self.settings.new_file(
             "ScopeFoundryHW_dir",
-            initial=make_hw_location_guess(),
+            initial=make_hw_location_guess(
+                getattr(self.app, "project_folder", None)
+            ),
             is_dir=True,
         )
         self.settings.New("gh_username", str, initial="ubene")

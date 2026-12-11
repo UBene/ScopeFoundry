@@ -7,7 +7,7 @@ ScopeFoundry is an extensible framework for laboratory applications that discove
 A collection of components, can spawn threads for parallel execution of component functionalities, can provide a ui.
 
 **Project Folder**
-A directory that contains ScopeFoundry implementations, including multiple Applications and a single **ScopeFoundryHW Folder** containing Components.
+A directory that contains ScopeFoundry implementations, including multiple Applications and a single **ScopeFoundryHW Folder** containing Components. It is the default root when launching Applicatons.
 
 **ScopeFoundryHW Folder**
 A folder in a **Project Folder** that contains Component implementations, typically organized with each Component in a subfolder.

@@ -34,9 +34,14 @@ def gather_infos(name: str, module_path: str = ".") -> Dict[str, str]:
     return infos
 
 
-def new_measure(name: str) -> Dict[str, str]:
+def new_measure(name: str, implementation_path=None) -> Dict[str, str]:
 
-    path_to_module = Path("measurements")
+    implementation_path = (
+        Path(implementation_path).expanduser().resolve()
+        if implementation_path is not None
+        else Path.cwd()
+    )
+    path_to_module = implementation_path / "measurements"
     if not path_to_module.exists():
         path_to_module.mkdir(parents=True)
 

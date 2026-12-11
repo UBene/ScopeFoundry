@@ -66,6 +66,7 @@ setup(
             # for ScopeFoundry tools
             "_LICENSE",
             "*.md",
+            "*.scopefoundry",
             "**/.gitignore",
             # for docs
             "*links.json",

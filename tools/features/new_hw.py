@@ -26,9 +26,15 @@ def new_hw(
     pretty_name: str = "galvo_mirror",
     overwrite_existing_module: bool = True,
     com_type: str = ComTypes.DLL.value,
+    scopefoundryhw_dir=None,
 ) -> Dict[str, str]:
     infos = gather_infos(
-        company, model, authors, pretty_name, overwrite_existing_module
+        company,
+        model,
+        authors,
+        pretty_name,
+        overwrite_existing_module,
+        scopefoundryhw_dir,
     )
 
     path_to_module = Path(infos["PATH_TO_MODULE"])
@@ -75,10 +81,16 @@ def gather_infos(
     authors: str,
     pretty_name: str,
     overwrite_existing_module: bool,
+    scopefoundryhw_dir=None,
 ) -> Dict[str, str]:
     module_name = f"{company.lower()}_{model.lower()}"
 
-    path_to_module = assert_ScopeFoundryHW_directory() / module_name
+    path_to_module = (
+        Path(scopefoundryhw_dir).expanduser().resolve()
+        if scopefoundryhw_dir is not None
+        else assert_ScopeFoundryHW_directory()
+    )
+    path_to_module = path_to_module / module_name
 
     if path_to_module.exists() and not overwrite_existing_module:
         raise FileExistsError(
@@ -136,26 +148,10 @@ def gather_infos(
 
 
 def assert_ScopeFoundryHW_directory():
-    cwd = Path.cwd()
-    if has_ScopeFoundryHW_directory(cwd):
-        return cwd / "ScopeFoundryHW"
-    elif has_ScopeFoundryHW_directory(cwd.parent):
-        return cwd.parent / "ScopeFoundryHW"
-    elif has_ScopeFoundryHW_directory(cwd.parent.parent):
-        return cwd.parent.parent / "ScopeFoundryHW"
-    else:
-        try:
-            from qtpy import QtWidgets
-
-            a = QtWidgets.QFileDialog.getExistingDirectory(
-                caption="Select your ScopeFoundryHW folder or create one",
-                directory=str(cwd),
-            )
-            return Path(a)
-        except Exception as e:
-            print(
-                "No ScopeFoundryHW directory found and no qtpy available: cd to your project folder or pip install qtpy"
-            )
+    raise RuntimeError(
+        "A ScopeFoundryHW directory must be explicitly selected or resolved "
+        "from a valid Project Folder association"
+    )
 
 
 def has_ScopeFoundryHW_directory(path: Path) -> bool:

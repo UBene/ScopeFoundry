@@ -27,6 +27,11 @@ class NewMeasurement(Page):
         )
 
     def new_measurement(self) -> None:
-        info = new_measure(self.settings["name"])
+        implementation_path = getattr(
+            self.app,
+            "implementation_path",
+            self.app.project_folder,
+        )
+        info = new_measure(self.settings["name"], implementation_path)
         self.settings["import"] = info["ADD_TO_APP"]
         # self.settings["run"] = "python"

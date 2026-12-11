@@ -1,4 +1,6 @@
+import argparse
 import sys
+from pathlib import Path
 
 
 def invalid_input():
@@ -19,29 +21,48 @@ def print_cmds():
     print("python -m ScopeFoundry publish_hardware")
 
 
-if __name__ == "__main__":
+def build_init_parser():
+    parser = argparse.ArgumentParser(prog="python -m ScopeFoundry init")
+    parser.add_argument("--project-folder", type=Path, default=None)
+    parser.add_argument("--app-name", type=Path, default=None)
+    parser.add_argument("app_name_positional", nargs="?", default=None)
+    return parser
 
-    cmd = sys.argv[1].lower() if len(sys.argv) > 1 else None
+
+def main(argv=None) -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    cmd = arguments[0].lower() if arguments else None
+    tail = arguments[1:]
     if cmd is None:
         invalid_input()
+        return 2
 
     if cmd in ("init", "new_app"):
-        from ScopeFoundry.tools.features.new_app import new_app
-
-        run_str = new_app()
+        parser = build_init_parser()
+        options = parser.parse_args(tail)
+        app_name = (
+            str(options.app_name)
+            if options.app_name is not None
+            else options.app_name_positional
+        )
         from pathlib import Path
-        from ScopeFoundry.base_app.skill_sync import sync_shipped_skills
 
-        sync_shipped_skills(Path.cwd())
+        project_folder = (
+            options.project_folder if options.project_folder is not None else Path.cwd()
+        )
+        from ScopeFoundry.tools.features.project import init_project_folder
 
-        print("")
-        print("Or use one of the following commands to extend your app")
-        print("----------------------------------------------------------")
-        print_cmds()
-        print("----------------------------------------------------------")
-        print("")
-        print("To run your app, use the following command:")
-        print(run_str)
+        result = init_project_folder(project_folder, app_name)
+        if app_name:
+            print("")
+            print("To run your app, use the following command:")
+            print(result["launch_command"])
+            print("")
+        else:
+            from ScopeFoundry.tools.app import start_app
+
+            start_app(project_folder=result["project_folder"])
+        return 0
 
     elif cmd == "ipynb" or cmd.startswith("ipynb-"):
         from ScopeFoundry.h5_analyze_with_ipynb import analyze_with_ipynb
@@ -52,9 +73,10 @@ if __name__ == "__main__":
             analyze_with_ipynb()
 
     elif cmd in ("tools",):
+        from pathlib import Path
         from ScopeFoundry.tools.app import start_app
 
-        start_app()
+        start_app(project_folder=Path.cwd())
     elif cmd in ("update_skills", "update-skills"):
         from pathlib import Path
         from ScopeFoundry.base_app.skill_sync import sync_shipped_skills
@@ -82,3 +104,9 @@ if __name__ == "__main__":
 
     else:
         invalid_input()
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

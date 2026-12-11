@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from qtpy import QtWidgets
 
 from ScopeFoundry.tools.page import Page
@@ -80,6 +82,9 @@ class NewHardware(Page):
                 pretty_name,
                 overwrite_existing_module,
                 dev_type,
+                scopefoundryhw_dir=(
+                    Path(self.app.project_folder) / "ScopeFoundryHW"
+                ),
             )
         except FileExistsError as e:
             print("Failed: " + str(e))

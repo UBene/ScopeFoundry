@@ -17,15 +17,18 @@ ICONS_PATH = ROOT / "base_app/icons"
 DEFAULT_INI_FILE_CONTENT = {
     "new hardware/authors": "",
     "publish HW on GitHub/gh_username": "",
-    "publish HW on GitHub/ScopeFoundryHW_dir": str(Path.cwd()),
+    "publish HW on GitHub/ScopeFoundryHW_dir": str(Path.cwd() / "ScopeFoundryHW"),
     "publish HW on GitHub/private_or_public": "--public",
 }
 
 
 class ToolsApp(QtWidgets.QMainWindow):
 
-    def __init__(self) -> None:
+    def __init__(self, project_folder=None) -> None:
         super().__init__()
+        self.project_folder = Path(project_folder or Path.cwd()).expanduser().resolve()
+        self.implementation_path = self.project_folder
+        self.settings_path = self.project_folder / "tools_defaults.ini"
 
         self.tab_widget = QtWidgets.QTabWidget()
         self.setCentralWidget(self.tab_widget)
@@ -53,11 +56,13 @@ class ToolsApp(QtWidgets.QMainWindow):
             self.pages[d].settings[name] = value
 
     def read_settings(self):
-        if not Path("tools_defaults.ini").is_file():
-            ini_io.save_settings("tools_defaults.ini", DEFAULT_INI_FILE_CONTENT)
-            return DEFAULT_INI_FILE_CONTENT
-        DEFAULT_INI_FILE_CONTENT.update(ini_io.load_settings("tools_defaults.ini"))
-        return DEFAULT_INI_FILE_CONTENT
+        if not self.settings_path.is_file():
+            self.project_folder.mkdir(parents=True, exist_ok=True)
+            ini_io.save_settings(str(self.settings_path), DEFAULT_INI_FILE_CONTENT)
+            return dict(DEFAULT_INI_FILE_CONTENT)
+        settings = dict(DEFAULT_INI_FILE_CONTENT)
+        settings.update(ini_io.load_settings(str(self.settings_path)))
+        return settings
 
     def save_settings(self):
         ins = self.read_settings()
@@ -66,7 +71,7 @@ class ToolsApp(QtWidgets.QMainWindow):
 
             ins[path] = self.pages[d].settings[name]
 
-        ini_io.save_settings("tools_defaults.ini", ins)
+        ini_io.save_settings(str(self.settings_path), ins)
 
 
 def main() -> None:
@@ -76,9 +81,9 @@ def main() -> None:
         start_app()
 
 
-def start_app(page="Welcome") -> None:
+def start_app(page="Welcome", project_folder=None) -> None:
     app = QtWidgets.QApplication([])
-    window = ToolsApp()
+    window = ToolsApp(project_folder=project_folder)
     window.setWindowTitle("ScopeFoundry tools")
     logo_icon = QtGui.QIcon(str(ICONS_PATH / "scopefoundry_logo2C_1024.png"))
     window.setWindowIcon(logo_icon)

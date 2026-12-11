@@ -4,6 +4,7 @@ import stat
 import tempfile
 from functools import partial
 from typing import Any, Dict
+from pathlib import Path
 
 from qtpy import QtCore, QtWidgets
 
@@ -169,6 +170,35 @@ class ConfigurationHandler(QtCore.QObject):
             config = {}
         config[name] = value
         self.save_config(config)
+
+    def get_project_folder(self) -> Path:
+        """Resolve the explicit Application Project Folder association."""
+
+        value = self.get_config_value("project_folder", "")
+        if not isinstance(value, str) or not value.strip():
+            return None
+        implementation_path = Path(self.app.implementation_path).expanduser()
+        resolved = (implementation_path / value).expanduser()
+        if not resolved.is_absolute():
+            resolved = implementation_path / value
+        resolved = resolved.resolve()
+        if not resolved.is_dir():
+            raise ValueError(
+                f"Project Folder association is missing or invalid: {value}"
+            )
+        return resolved
+
+    def set_project_folder(self, project_folder) -> None:
+        """Set a normalized relative Project Folder association."""
+        from pathlib import Path
+        import os
+
+        implementation_path = Path(self.app.implementation_path).expanduser().resolve()
+        project_folder = Path(project_folder).expanduser().resolve()
+        if not project_folder.is_dir():
+            raise ValueError(f"Project Folder does not exist: {project_folder}")
+        relative = Path(os.path.relpath(project_folder, implementation_path)).as_posix()
+        self.set_config_value("project_folder", relative)
 
     def update_config_values(self, values: Dict[str, Any]) -> None:
         """Persist multiple values in one read/write transaction."""

@@ -110,8 +110,8 @@ class BaseRaster2DSlowScan(BaseRaster2DScan):
                         self.h5_file.close()
                     except ValueError as err:
                         self.log.warning("failed to close h5_file: {}".format(err))
-                if not self.settings["continuous_scan"]:
-                    break
+            if not self.settings["continuous_scan"]:
+                break
         print(self.name, "done")
 
     def new_pt_pos(self, x, y):
@@ -263,8 +263,8 @@ class BaseRaster3DSlowScan(BaseRaster3DScan):
                         self.h5_file.close()
                     except ValueError as err:
                         self.log.warning("failed to close h5_file: {}".format(err))
-                if not self.settings["continuous_scan"]:
-                    break
+            if not self.settings["continuous_scan"]:
+                break
         print(self.name, "done")
 
     def new_pt_pos(self, x, y):
