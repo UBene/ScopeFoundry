@@ -1,3 +1,22 @@
+ScopeFoundry 2.4.1 2026-12-14
+
+	* Features added:
+		- [ScopeFoundry Tools] added project-folder management for creating, updating, and managing applications, hardware, measurements, notebooks, publishing, and project environments.
+		- [installers] added macOS and Windows installers with project-folder handoff, application and project-folder associations, and a Windows installer build GitHub Action.
+		- [profiles/history] refactored profile and state-history support behind public ports and adapter APIs, with an updated profile editor and testable state-history manager. Implements #89.
+		- [skills] added synchronization of framework-owned Skills for applications and installers, plus versioned resource packaging and updates through `python -m ScopeFoundry update-skills`.
+		- [architecture] added ADRs documenting dynamic components, profile/history ports and adapters, package layout, headless testing, Skill synchronization, installer/project associations, ScopeFoundry Tools, and application recommendations.
+
+	* Fixes:
+		- [compatibility] removed deprecated raster-scan syntax and updated deprecated NumPy array handling.
+		- [profiles/history] fixed profile creation and startup behavior, including handling missing or newly created profile metadata.
+		- [logged_quantity] added relative file handling and improved file-list support.
+		- [examples] removed obsolete example settings and sweep data.
+		- [testing] fixed Issue #92, added headless/offscreen Qt support and expanded coverage for profiles, state history, Skill synchronization, installers, tools, and dynamic components.
+		- [profiles] makes #58 obsolete.
+
+
+
 ScopeFoundry 2.4.0 2026-12-03
 
 	* Features added:

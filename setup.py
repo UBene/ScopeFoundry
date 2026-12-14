@@ -2,7 +2,7 @@ from setuptools import setup
 
 setup(
     name="ScopeFoundry",
-    version="2.4.0",
+    version="2.4.1",
     description="a platform for laboratory equipment control and scientific data analysis",
     long_description=open("README.md", "r").read(),
     long_description_content_type="text/markdown",
@@ -15,6 +15,8 @@ setup(
     package_dir={"ScopeFoundry": "."},
     packages=[
         "ScopeFoundry",
+        "ScopeFoundry._resources",
+        "ScopeFoundry._resources.skills",
         "ScopeFoundry.base_app",
         "ScopeFoundry.base_app.icons",
         "ScopeFoundry.controlling",
@@ -52,6 +54,8 @@ setup(
         "ScopeFoundry.tools.pages",
     ],
     package_data={
+        "ScopeFoundry._resources": ["README.md"],
+        "ScopeFoundry._resources.skills": ["scopefoundry-components-v*/SKILL.md"],
         "": [
             "*.ui",
             "*.icns",
@@ -62,13 +66,11 @@ setup(
             # for ScopeFoundry tools
             "_LICENSE",
             "*.md",
-            "**/default_settings.ini",
-            "**/defaults.ini",
-            "**/sweep_h_centers.json",
+            "*.scopefoundry",
             "**/.gitignore",
             # for docs
             "*links.json",
-        ]
+        ],
     },
     install_requires=[
         "numpy",
@@ -79,5 +81,5 @@ setup(
         "pyqtgraph",
         "ipython",
     ],
-    extras_require={"all": ["qtconsole", "pyqtdarktheme"]},
+    extras_require={"all": ["qtconsole", "pyqtdarktheme", "matplotlib"]},
 )
