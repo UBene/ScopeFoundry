@@ -1,4 +1,5 @@
 from functools import partial
+import os
 from pathlib import Path
 import re
 
@@ -13,11 +14,27 @@ class FileLQ(LoggedQuantity):
     a filename (or directory) and associated file.
     """
 
-    def __init__(self, name, default_dir=None, is_dir=False, file_filters=(), **kwargs):
+    def __init__(
+        self,
+        name,
+        default_dir=None,
+        is_dir=False,
+        file_filters=(),
+        relative_to=None,
+        **kwargs,
+    ):
 
         initial = kwargs.pop("initial", None)
-        if not initial:
+        if initial is None:
             initial = str(Path.cwd())
+
+        self.relative_to = (
+            Path(relative_to).expanduser().resolve()
+            if relative_to is not None
+            else None
+        )
+        if self.relative_to is not None:
+            initial = self._to_relative_path(initial)
 
         LoggedQuantity.__init__(self, name, dtype=str, initial=initial, **kwargs)
 
@@ -27,6 +44,57 @@ class FileLQ(LoggedQuantity):
         if isinstance(file_filters, str):
             file_filters = [file_filters]
         self.file_filters = file_filters
+
+    def _to_relative_path(self, value):
+        if value is None:
+            return ""
+        text = str(value)
+        if not text:
+            return ""
+        path = Path(text).expanduser()
+        if path.is_absolute():
+            try:
+                return Path(os.path.relpath(path.resolve(), self.relative_to)).as_posix()
+            except ValueError:
+                return path.as_posix()
+        return Path(os.path.normpath(text)).as_posix()
+
+    def resolve_path(self, value=None):
+        path = Path(str(self.val if value is None else value)).expanduser()
+        if path.is_absolute():
+            return path.resolve()
+        if self.relative_to is None:
+            return path.resolve()
+        return (self.relative_to / path).resolve()
+
+    def set_relative_to(self, relative_to):
+        resolved = self.resolve_path()
+        self.relative_to = Path(relative_to).expanduser().resolve()
+        self.update_value(
+            str(resolved),
+            update_hardware=False,
+            send_signal=True,
+        )
+
+    def update_value(
+        self,
+        new_val=None,
+        update_hardware=True,
+        send_signal=True,
+        reread_hardware=None,
+        _from_ui=False,
+    ):
+        if new_val is None and hasattr(self.sender(), "text"):
+            new_val = self.sender().text()
+        if self.relative_to is not None and new_val is not None:
+            new_val = self._to_relative_path(new_val)
+        return super().update_value(
+            new_val=new_val,
+            update_hardware=update_hardware,
+            send_signal=send_signal,
+            reread_hardware=reread_hardware,
+            _from_ui=_from_ui,
+        )
 
     def connect_to_browse_widgets(
         self, lineEdit: QtWidgets.QLineEdit, pushButton: QtWidgets.QPushButton
@@ -40,8 +108,10 @@ class FileLQ(LoggedQuantity):
         pushButton.clicked.connect(self.file_browser)
 
     def file_browser(self):
-
-        path = Path(self.default_dir) if self.default_dir else Path(self.val)
+        if self.relative_to is not None:
+            path = self.resolve_path()
+        else:
+            path = Path(self.default_dir) if self.default_dir else Path(self.val)
         if not path.exists():
             path = Path.cwd()
 

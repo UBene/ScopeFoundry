@@ -59,6 +59,7 @@ class LQCollection:
         is_dir: bool = False,
         default_dir: str = None,
         file_filters=(),
+        relative_to: str = None,
         description: str = None,
         ro: bool = False,  # read only flag
         choices=None,
@@ -74,6 +75,7 @@ class LQCollection:
             is_dir=is_dir,
             default_dir=default_dir,
             file_filters=file_filters,
+            relative_to=relative_to,
             description=description,
             ro=ro,
             choices=choices,
@@ -102,6 +104,7 @@ class LQCollection:
         is_dir: bool = False,
         default_dir: str = None,
         file_filters=(),
+        relative_to: str = None,
         reread_from_hardware_after_write: bool = False,
         is_array: bool = False,
         fmt="%g",
@@ -159,6 +162,7 @@ class LQCollection:
                 default_dir=default_dir,
                 is_dir=is_dir,
                 file_filters=file_filters,
+                relative_to=relative_to,
                 is_clipboardable=is_clipboardable,
                 **kwargs,
             )
