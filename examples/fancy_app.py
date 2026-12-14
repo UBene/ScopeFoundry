@@ -6,9 +6,6 @@ from ScopeFoundry.examples.ScopeFoundryHW.simulon_xyz_stage import SimulonXYZSta
 from ScopeFoundry.examples.measurements.example_2d_slowscan_measure import (
     Example2DSlowScanMeasure,
 )
-from ScopeFoundry.examples.measurements.example_3d_slowscan_measure import (
-    Example3DSlowScanMeasure,
-)
 
 
 class FancyApp(BaseMicroscopeApp):
@@ -44,9 +41,7 @@ class FancyApp(BaseMicroscopeApp):
         )
 
         self.add_measurement(Example2DSlowScanMeasure(self, actuators=actuators))
-        self.add_measurement(
-            Example3DSlowScanMeasure(self, actuators=actuators), initially_hidden=True
-        )
+
 
 
 if __name__ == "__main__":
