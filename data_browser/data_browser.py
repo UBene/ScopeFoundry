@@ -30,8 +30,8 @@ class DataBrowser(BaseApp):
     name = "DataBrowser"
     _dirs_changed = QtCore.Signal(list)
 
-    def __init__(self, argv, dark_mode=None):
-        BaseApp.__init__(self, argv)
+    def __init__(self, argv, dark_mode=None, **kwargs):
+        BaseApp.__init__(self, argv, **kwargs)
 
         self.views = OrderedDict()
         self.view_stack_indices = {}
