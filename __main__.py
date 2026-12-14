@@ -1,4 +1,7 @@
+import argparse
 import sys
+import subprocess
+from pathlib import Path
 
 
 def invalid_input():
@@ -9,34 +12,216 @@ def invalid_input():
 
 
 def print_cmds():
-    print("python -m ScopeFoundry init")
+    print(
+        "python -m ScopeFoundry init "
+        "[--project-folder PATH] [--app-name NAME]"
+    )
+    print(
+        "python -m ScopeFoundry new_app "
+        "[--project-folder PATH] [--app-name NAME]"
+    )
+    print("python -m ScopeFoundry update-skills")
     print("python -m ScopeFoundry ipynb")
     print("python -m ScopeFoundry ipynb-XX (where XX is 'all', 'last' or 'remaining')")
     print("python -m ScopeFoundry tools")
     print("python -m ScopeFoundry new_hardware")
     print("python -m ScopeFoundry new_measurement")
     print("python -m ScopeFoundry publish_hardware")
+    print(
+        "python -m ScopeFoundry create-project "
+        "[--project-folder PATH] [--app-name NAME] [--python VERSION]"
+    )
+    print(
+        "python -m ScopeFoundry update-project "
+        "[--project-folder PATH] [--python VERSION]"
+    )
 
 
-if __name__ == "__main__":
+def build_init_parser():
+    parser = argparse.ArgumentParser(prog="python -m ScopeFoundry init")
+    parser.add_argument("--project-folder", type=Path, default=None)
+    parser.add_argument("--app-name", default=None)
+    parser.add_argument("app_name_positional", nargs="?", default=None)
+    return parser
 
-    cmd = sys.argv[1].lower() if len(sys.argv) > 1 else None
+
+def build_new_app_parser():
+    parser = argparse.ArgumentParser(prog="python -m ScopeFoundry new_app")
+    parser.add_argument("--project-folder", type=Path, default=None)
+    parser.add_argument("--app-name", default=None)
+    parser.add_argument("app_name_positional", nargs="?", default=None)
+    return parser
+
+
+def build_tools_parser():
+    parser = argparse.ArgumentParser(prog="python -m ScopeFoundry tools")
+    parser.add_argument("--project-folder", "--project_folder", type=Path, default=None)
+    return parser
+
+
+def build_project_parser(prog):
+    parser = argparse.ArgumentParser(prog=prog)
+    parser.add_argument("--project-folder", "--project_folder", type=Path, default=Path.cwd())
+    parser.add_argument("--python", default=None)
+    parser.add_argument("--conda-import", choices=("import", "skip"), default="skip")
+    return parser
+
+
+def build_create_project_parser():
+    parser = build_project_parser("python -m ScopeFoundry create-project")
+    parser.add_argument("--app-name", "--app_name", default=None)
+    parser.add_argument("app_name_positional", nargs="?", default=None)
+    return parser
+
+
+def main(argv=None) -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    cmd = arguments[0].lower() if arguments else None
+    tail = arguments[1:]
     if cmd is None:
         invalid_input()
+        return 2
 
-    if cmd in ("init", "new_app"):
+    if cmd in ("init",):
+        parser = build_init_parser()
+        options = parser.parse_args(tail)
+        app_name = (
+            str(options.app_name)
+            if options.app_name is not None
+            else options.app_name_positional
+        )
+        project_folder = (
+            options.project_folder if options.project_folder is not None else Path.cwd()
+        )
+        from ScopeFoundry.tools.features.project import init_project_folder
+
+        result = init_project_folder(project_folder, app_name)
+        if app_name:
+            print("")
+            print("To run your app, use the following command:")
+            print(result["launch_command"])
+            print("")
+        else:
+            from ScopeFoundry.tools.app import start_app
+
+            start_app(project_folder=result["project_folder"])
+        return 0
+
+    elif cmd in ("create-project", "create_project"):
+        parser = build_create_project_parser()
+        options = parser.parse_args(tail)
+        app_name = (
+            options.app_name
+            if options.app_name is not None
+            else options.app_name_positional
+        )
+
+        from ScopeFoundry.tools.features.installer import (
+            create_project,
+            detect_conda_environment,
+        )
+
+        conda_import = options.conda_import
+        if conda_import == "skip" and detect_conda_environment() is not None:
+            answer = input(
+                "Import dependencies from the active Conda environment? [y/N]: "
+            ).strip().lower()
+            conda_import = "import" if answer in {"y", "yes"} else "skip"
+
+        try:
+            result = create_project(
+                project_folder=options.project_folder,
+                app_name=app_name,
+                python=options.python or "3.14",
+                conda_import=conda_import,
+            )
+        except (OSError, RuntimeError, subprocess.SubprocessError) as err:
+            print(f"Project creation failed: {err}", file=sys.stderr)
+            return 1
+
+        if app_name is None:
+            app_name = input("Application name: ").strip()
+        if not app_name:
+            print("Application name is required", file=sys.stderr)
+            return 2
+        if app_name and not options.app_name and not options.app_name_positional:
+            from ScopeFoundry.tools.features.new_app import new_app
+
+            new_app(result.project_folder, app_name)
+
+        for warning in result.warnings:
+            print(f"WARNING: {warning}")
+        print(f"Created Project Folder: {result.project_folder}")
+        print(f"Created Application: {app_name}")
+        return 0
+
+    elif cmd in ("update-project", "update_project"):
+        parser = build_project_parser("python -m ScopeFoundry update-project")
+        options = parser.parse_args(tail)
+
+        from ScopeFoundry.tools.features.installer import (
+            detect_conda_environment,
+            update_project,
+        )
+
+        conda_import = options.conda_import
+        project_folder = options.project_folder.expanduser().resolve()
+        manifest = project_folder / "pyproject.toml"
+        if (
+            not manifest.is_file()
+            and conda_import == "skip"
+            and detect_conda_environment() is not None
+        ):
+            answer = input(
+                "Import dependencies from the active Conda environment? "
+                "[y/N/manual]: "
+            ).strip().lower()
+            if answer in {"y", "yes"}:
+                conda_import = "import"
+            elif answer in {"manual", "m"}:
+                print(
+                    "Manual migration: export the Conda environment with "
+                    "`conda env export --from-history --no-builds` and rerun "
+                    "update-project.",
+                    file=sys.stderr,
+                )
+                return 2
+
+        try:
+            result = update_project(
+                project_folder=project_folder,
+                python=options.python,
+                conda_import=conda_import,
+            )
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as err:
+            print(f"Project update failed: {err}", file=sys.stderr)
+            return 1
+
+        for warning in result.warnings:
+            print(f"WARNING: {warning}")
+        print(f"Updated Project Folder: {result.project_folder}")
+        return 0
+
+    elif cmd in ("new_app",):
         from ScopeFoundry.tools.features.new_app import new_app
 
-        run_str = new_app()
-
-        print("")
-        print("Or use one of the following commands to extend your app")
-        print("----------------------------------------------------------")
-        print_cmds()
-        print("----------------------------------------------------------")
+        parser = build_new_app_parser()
+        options = parser.parse_args(tail)
+        project_folder = (
+            options.project_folder if options.project_folder is not None else Path.cwd()
+        )
+        app_name = (
+            options.app_name
+            if options.app_name is not None
+            else options.app_name_positional
+        )
+        launch_command = new_app(project_folder, app_name)
         print("")
         print("To run your app, use the following command:")
-        print(run_str)
+        print(f"cd {project_folder}")
+        print(launch_command)
+        print("")
+        return 0
 
     elif cmd == "ipynb" or cmd.startswith("ipynb-"):
         from ScopeFoundry.h5_analyze_with_ipynb import analyze_with_ipynb
@@ -49,7 +234,23 @@ if __name__ == "__main__":
     elif cmd in ("tools",):
         from ScopeFoundry.tools.app import start_app
 
-        start_app()
+        parser = build_tools_parser()
+        options = parser.parse_args(tail)
+        project_folder = (
+            options.project_folder if options.project_folder is not None else Path.cwd()
+        )
+        start_app(project_folder=project_folder)
+        return 0
+    elif cmd in ("update_skills", "update-skills"):
+        from ScopeFoundry.base_app.skill_sync import sync_shipped_skills
+
+        result = sync_shipped_skills(Path.cwd())
+        print(
+            "ScopeFoundry Skills: "
+            f"installed={','.join(result.installed) or 'none'}, "
+            f"updated={','.join(result.updated) or 'none'}, "
+            f"removed={','.join(result.removed) or 'none'}"
+        )
     elif cmd in ("new_hw", "new_hardware"):
         from ScopeFoundry.tools.app import start_app
 
@@ -66,3 +267,9 @@ if __name__ == "__main__":
 
     else:
         invalid_input()
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

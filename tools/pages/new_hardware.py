@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from qtpy import QtWidgets
 
 from ScopeFoundry.tools.page import Page
@@ -7,6 +9,17 @@ from ScopeFoundry.tools.features.new_hw import ComTypes, new_hw
 class NewHardware(Page):
     def setup(self) -> None:
         self.name = "new hardware"
+        project_folder = (
+            Path(self.app.settings["project folder"]).expanduser().resolve()
+        )
+        scopefoundryhw_dir = "ScopeFoundryHW"
+        self.settings.New(
+            "ScopeFoundryHW_dir",
+            initial=str(scopefoundryhw_dir),
+            is_dir=True,
+            dtype="file",
+            relative_to=project_folder,
+        )
         self.settings.New("company", dtype=str, initial="thorlabs")
         m = self.settings.New(
             "series or model", dtype=str, initial="XX312_Piezo_Controller"
@@ -38,6 +51,7 @@ class NewHardware(Page):
             "communication type",
             "pretty name",
             "overwrite existing",
+            "ScopeFoundryHW_dir",
             "create new hardware",
             "run to test & copy paste to your apps setup function",
             "run",
@@ -80,6 +94,9 @@ class NewHardware(Page):
                 pretty_name,
                 overwrite_existing_module,
                 dev_type,
+                scopefoundryhw_dir=self.settings.get_lq(
+                    "ScopeFoundryHW_dir"
+                ).resolve_path(),
             )
         except FileExistsError as e:
             print("Failed: " + str(e))
