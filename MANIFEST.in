@@ -1,3 +1,5 @@
 recursive-include . *.py *.ui README.* *.txt *.md
+recursive-include _resources *.md
+recursive-include _resources/skills */SKILL.md
 include LICENSE CHANGELOG README.md
 global-exclude *.pyc
