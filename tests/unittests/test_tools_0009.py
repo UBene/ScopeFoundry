@@ -1,0 +1,501 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from qtpy import QtCore, QtWidgets
+
+from ScopeFoundry import __main__ as scopefoundry_main, ini_io
+from ScopeFoundry.base_app.configuration_handler import ConfigurationHandler
+from ScopeFoundry.tools.app import ToolsApp
+from ScopeFoundry.tools.features.new_app import (
+    discover_applications,
+    new_app,
+)
+from ScopeFoundry.tools.features.project import (
+    init_project_folder,
+    prepare_project_marker,
+)
+from ScopeFoundry.logged_quantity import LQCollection
+from ScopeFoundry.tools.pages.new_app import NewApp
+from ScopeFoundry.tools.pages.new_hardware import NewHardware
+from ScopeFoundry.tools.pages.new_measurement import NewMeasurement
+from ScopeFoundry.tools.pages.publish_hw import PublishHW
+from ScopeFoundry.tools.pages.publish_on_gh import PublishOnGH
+from ScopeFoundry.tools.pages.welcome import WelcomePage
+from ScopeFoundry.tools.pages.ipynb import IPynbPage
+
+
+class Tools0009Tests(unittest.TestCase):
+    def setUp(self):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary_directory.cleanup)
+        self.project_folder = Path(self.temporary_directory.name) / "project"
+
+    def test_new_app_creates_bare_template_and_association(self):
+        launch_command = new_app(self.project_folder, "demo-app")
+
+        implementation = self.project_folder / "demo-app"
+        module = implementation / "app.py"
+        config = implementation / "app.scopefoundry"
+        self.assertEqual(launch_command, "uv run python demo-app/app.py")
+        self.assertTrue(module.is_file())
+        self.assertIn("class DemoApp", module.read_text(encoding="utf-8"))
+        self.assertIn("pass", module.read_text(encoding="utf-8"))
+        saved_config = json.loads(config.read_text(encoding="utf-8"))
+        self.assertEqual(saved_config["project_folder"], "..")
+
+    def test_new_app_does_not_overwrite_existing_application(self):
+        new_app(self.project_folder, "demo")
+        with self.assertRaises(FileExistsError):
+            new_app(self.project_folder, "demo")
+
+    def test_init_is_idempotent_and_updates_managed_defaults(self):
+        first = init_project_folder(self.project_folder)
+        first_launcher = first["launcher_path"]
+        first_launcher_content = first_launcher.read_text(encoding="utf-8")
+
+        second = init_project_folder(self.project_folder)
+
+        self.assertEqual(second["launcher_path"], first_launcher)
+        self.assertEqual(
+            second["launcher_path"].read_text(encoding="utf-8"),
+            first_launcher_content,
+        )
+        settings_path = self.project_folder / ".scopefoundry" / "tools.ini"
+        self.assertTrue(settings_path.is_file())
+        settings_text = settings_path.read_text(encoding="utf-8")
+        self.assertIn("ScopeFoundryHW_dir", settings_text)
+
+    def test_new_app_creates_project_marker(self):
+        new_app(self.project_folder, "marker-app")
+
+        marker = self.project_folder / ".scopefoundry" / "tools.ini"
+        self.assertTrue(marker.is_file())
+
+    def test_init_with_app_name_creates_app_and_launch_command(self):
+        result = init_project_folder(self.project_folder, "my_app")
+        self.assertEqual(result["launch_command"], "uv run python my_app/app.py")
+
+    def test_discovers_existing_application_directories(self):
+        implementation = self.project_folder / "demo"
+        implementation.mkdir(parents=True)
+        (implementation / "demo.scopefoundry").write_text("{}", encoding="utf-8")
+
+        discovered = discover_applications(self.project_folder)
+
+        self.assertIn(implementation.resolve(), discovered)
+
+    def test_cli_named_init_creates_named_app(self):
+        exit_code = scopefoundry_main.main(
+            [
+                "init",
+                "--project-folder",
+                str(self.project_folder),
+                "--app-name",
+                "cli_app",
+            ]
+        )
+        self.assertEqual(exit_code, 0)
+        self.assertTrue((self.project_folder / "cli_app" / "app.py").is_file())
+
+    def test_cli_named_new_app_creates_named_app(self):
+        exit_code = scopefoundry_main.main(
+            [
+                "new_app",
+                "--project-folder",
+                str(self.project_folder),
+                "--app-name",
+                "cli_app",
+            ]
+        )
+        self.assertEqual(exit_code, 0)
+        self.assertTrue((self.project_folder / "cli_app" / "app.py").is_file())
+
+    def test_cli_new_app_defaults_to_cwd_and_fancy_app(self):
+        with patch("pathlib.Path.cwd", return_value=self.project_folder):
+            exit_code = scopefoundry_main.main(["new_app"])
+        self.assertEqual(exit_code, 0)
+        self.assertTrue(
+            (self.project_folder / "fancy_app" / "app.py").is_file()
+        )
+
+    def test_new_app_page_syncs_widget_values_before_creation(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = type(
+            "ToolsAppContext",
+            (),
+            {
+                "implementation_path": self.project_folder,
+            },
+        )()
+        app_settings = LQCollection()
+        app_settings.new_file(
+            "project folder",
+            initial=str(self.project_folder),
+            is_dir=True,
+        )
+        app.settings = app_settings
+        page = NewApp(app)
+        page.setup()
+        page.setup_figure()
+
+        page.app_name_widget.setText("widget_app")
+        page.new_app()
+
+        self.assertEqual(page.settings["app name"], "widget_app")
+        self.assertTrue(
+            (self.project_folder / "widget_app" / "app.py").is_file()
+        )
+
+    def test_cli_tools_accepts_named_project_folder(self):
+        with patch("ScopeFoundry.tools.app.start_app") as start_app:
+            exit_code = scopefoundry_main.main(
+                [
+                    "tools",
+                    "--project_folder",
+                    str(self.project_folder),
+                ]
+            )
+        self.assertEqual(exit_code, 0)
+        start_app.assert_called_once_with(project_folder=self.project_folder)
+
+    def test_ipynb_is_separate_from_welcome_page(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = type(
+            "ToolsAppContext",
+            (),
+            {
+                "implementation_path": self.project_folder,
+            },
+        )()
+        app_settings = LQCollection()
+        app_settings.new_file(
+            "project folder",
+            initial=str(self.project_folder),
+            is_dir=True,
+        )
+        app.settings = app_settings
+
+        welcome = WelcomePage(app)
+        welcome.setup()
+        ipynb = IPynbPage(app)
+        ipynb.setup()
+
+        self.assertEqual(welcome.name, "Welcome")
+        self.assertEqual(ipynb.name, "ipynb")
+        self.assertNotIn("ipynb_folder", welcome.settings)
+        self.assertIn("ipynb_folder", ipynb.settings)
+
+    def test_project_folder_is_app_level_setting(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+
+        self.assertIn("project folder", app.settings)
+        self.assertEqual(
+            app.settings["project folder"],
+            str(self.project_folder.resolve()),
+        )
+
+        with patch.object(app, "_missing_settings_choice", return_value="cancel"):
+            app.settings["project folder"] = str(self.project_folder / "next")
+        self.assertEqual(
+            app.settings["project folder"],
+            str(self.project_folder / "next"),
+        )
+        self.assertNotIn(
+            "publish HW on GitHub/ScopeFoundryHW_dir",
+            app.settings,
+        )
+
+    def test_missing_project_settings_can_be_created(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(NewHardware(app))
+        app.add_page(PublishHW(app))
+
+        with patch.object(app, "_missing_settings_choice", return_value="create"):
+            settings = app.load_project_settings()
+
+        self.assertTrue(app.settings_path.is_file())
+        self.assertEqual(
+            settings["new hardware/ScopeFoundryHW_dir"],
+            "ScopeFoundryHW",
+        )
+        self.assertEqual(
+            settings["publish HW on GitHub/ScopeFoundryHW_dir"],
+            settings["new hardware/ScopeFoundryHW_dir"],
+        )
+
+    def test_publishing_uses_new_hardware_folder_and_clears_old_selection(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        first = self.project_folder / "first"
+        second = self.project_folder / "second"
+        (first / "old_hw").mkdir(parents=True)
+        (second / "new_hw").mkdir(parents=True)
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(NewHardware(app))
+        app.add_page(PublishHW(app))
+        hardware = app.pages["new hardware"]
+        publish = app.pages["publish HW on GitHub"]
+        widget = publish.ui
+
+        self.assertIsNot(
+            hardware.settings.get_lq("ScopeFoundryHW_dir"),
+            publish.settings.get_lq("ScopeFoundryHW_dir"),
+        )
+        hardware.settings["ScopeFoundryHW_dir"] = str(first)
+        self.assertEqual(publish.settings["ScopeFoundryHW_dir"], "first")
+        self.assertEqual(widget.available_list.item(0).text(), "old_hw")
+        widget.available_list.item(0).setSelected(True)
+        widget.move_to_selected()
+        publish.settings["ScopeFoundryHW_dir"] = str(second)
+        self.assertEqual(hardware.settings["ScopeFoundryHW_dir"], "second")
+        self.assertEqual(widget.selected_list.count(), 0)
+        self.assertEqual(widget.available_list.item(0).text(), "new_hw")
+        widget.available_list.item(0).setSelected(True)
+        widget.move_to_selected()
+        with patch("ScopeFoundry.tools.pages.publish_hw.publish_hw") as publish_hw:
+            widget.publish_selected()
+        self.assertEqual(
+            publish_hw.call_args.args[2],
+            str((second / "new_hw").resolve()),
+        )
+        with patch(
+            "ScopeFoundry.tools.pages.new_hardware.new_hw",
+            return_value={
+                "MODULE_NAME": "test_hw",
+                "ADD_TO_APP": "import test_hw",
+                "TEST_APP_FILE_NAME": "test_app.py",
+            },
+        ) as new_hw:
+            hardware.new_hardware()
+        self.assertEqual(
+            new_hw.call_args.kwargs["scopefoundryhw_dir"],
+            second.resolve(),
+        )
+
+        app.settings_path.parent.mkdir(parents=True)
+        ini_io.save_settings(str(app.settings_path), {})
+        app.save_settings()
+        saved = ini_io.load_settings(str(app.settings_path))
+        self.assertEqual(saved["new hardware/ScopeFoundryHW_dir"], "second")
+        self.assertEqual(saved["publish HW on GitHub/ScopeFoundryHW_dir"], "second")
+
+    def test_legacy_hardware_folder_is_migrated_and_new_value_takes_precedence(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(NewHardware(app))
+        app.add_page(PublishHW(app))
+        app.settings_path.parent.mkdir(parents=True)
+        legacy = "new hardware/ScopeFoundryHW folder"
+        current = "new hardware/ScopeFoundryHW_dir"
+        publish = "publish HW on GitHub/ScopeFoundryHW_dir"
+        old_folder = str(self.project_folder / "old")
+        new_folder = str(self.project_folder / "new")
+        ini_io.save_settings(str(app.settings_path), {legacy: old_folder})
+
+        app.load_project_settings()
+        self.assertEqual(
+            app.pages["new hardware"].settings["ScopeFoundryHW_dir"], "old"
+        )
+        app.save_settings()
+        saved = ini_io.load_settings(str(app.settings_path))
+        self.assertNotIn(legacy, saved)
+        self.assertEqual(saved[current], "old")
+        self.assertEqual(saved[publish], "old")
+
+        ini_io.save_settings(
+            str(app.settings_path),
+            {legacy: old_folder, current: new_folder, publish: old_folder},
+        )
+        app.load_project_settings()
+        self.assertEqual(
+            app.pages["new hardware"].settings["ScopeFoundryHW_dir"], "new"
+        )
+        self.assertEqual(
+            app.pages["publish HW on GitHub"].settings["ScopeFoundryHW_dir"],
+            "new",
+        )
+        prepare_project_marker(self.project_folder)
+        saved = ini_io.load_settings(str(app.settings_path))
+        self.assertNotIn(legacy, saved)
+        self.assertEqual(saved[current], "new")
+
+        ini_io.save_settings(str(app.settings_path), {publish: old_folder})
+        prepare_project_marker(self.project_folder)
+        saved = ini_io.load_settings(str(app.settings_path))
+        self.assertNotIn(legacy, saved)
+        self.assertEqual(saved[current], "old")
+        self.assertEqual(saved[publish], "old")
+
+    def test_legacy_publish_page_uses_new_hardware_folder(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        first = self.project_folder / "ScopeFoundryHW"
+        second = self.project_folder / "other-hardware"
+        (first / "old_hw").mkdir(parents=True)
+        (second / "new_hw").mkdir(parents=True)
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(NewHardware(app))
+        app.add_page(PublishOnGH(app))
+        page = app.pages["publish on gh"]
+        self.assertIn("ScopeFoundryHW_dir", page.settings)
+        page.ui.available_list.item(0).setSelected(True)
+        page.ui.move_to_selected()
+        page.settings["ScopeFoundryHW_dir"] = str(second)
+        self.assertEqual(
+            app.pages["new hardware"].settings["ScopeFoundryHW_dir"], "other-hardware"
+        )
+        self.assertEqual(page.ui.selected_list.count(), 0)
+        self.assertEqual(page.ui.available_list.item(0).text(), "new_hw")
+
+    def test_project_switch_restores_each_hardware_folder(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        other_project = self.project_folder.parent / "other-project"
+        setting = "new hardware/ScopeFoundryHW_dir"
+        first_folder = str(self.project_folder / "custom-hardware")
+        for project, folder in (
+            (self.project_folder, first_folder),
+            (other_project, str(other_project / "ScopeFoundryHW")),
+        ):
+            marker = project / ".scopefoundry" / "tools.ini"
+            marker.parent.mkdir(parents=True)
+            ini_io.save_settings(str(marker), {setting: folder})
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(NewHardware(app))
+        app.add_page(PublishHW(app))
+        app.load_project_settings()
+        app.set_project_folder(other_project)
+        self.assertEqual(
+            app.pages["publish HW on GitHub"].ui.parent_dir,
+            str((other_project / "ScopeFoundryHW").resolve()),
+        )
+        app.set_project_folder(self.project_folder)
+        self.assertEqual(
+            app.pages["publish HW on GitHub"].ui.parent_dir,
+            str((self.project_folder / "custom-hardware").resolve()),
+        )
+
+    def test_project_folder_change_selects_another_project_folder(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(NewHardware(app))
+        app.add_page(PublishHW(app))
+        other_project = self.project_folder.parent / "other-project"
+
+        with patch.object(app, "_missing_settings_choice", return_value="select"), \
+             patch.object(
+                 QtWidgets.QFileDialog,
+                 "getExistingDirectory",
+                 return_value=str(other_project),
+             ):
+            app.settings["project folder"] = str(self.project_folder / "missing")
+
+        self.assertEqual(
+            app.settings["project folder"],
+            str(other_project.resolve()),
+        )
+
+    def test_new_measurement_and_hardware_have_selectable_folders(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        measurement = NewMeasurement(app)
+        measurement.setup()
+        hardware = NewHardware(app)
+        hardware.setup()
+
+        self.assertIn("measurement folder", measurement.settings)
+        self.assertEqual(
+            measurement.settings["measurement folder"],
+            "measurements",
+        )
+        self.assertIn("ScopeFoundryHW_dir", hardware.settings)
+        self.assertEqual(
+            hardware.settings["ScopeFoundryHW_dir"],
+            "ScopeFoundryHW",
+        )
+
+    def test_project_folder_resolves_directly_and_upward(self):
+        implementation = self.project_folder / "nested" / "demo"
+        implementation.mkdir(parents=True)
+
+        class ResolutionApp(QtCore.QObject):
+            pass
+
+        app = ResolutionApp()
+        app.implementation_path = implementation
+        app.microscope_config_path = implementation / "demo.scopefoundry"
+        app.log = Mock()
+        handler = ConfigurationHandler(app)
+
+        marker = self.project_folder / ".scopefoundry" / "tools.ini"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("[tools]\n", encoding="utf-8")
+        handler.set_project_folder(self.project_folder)
+
+        resolved = handler.get_project_folder()
+        self.assertEqual(resolved, self.project_folder.resolve())
+
+        moved_implementation = self.project_folder.parent / "elsewhere" / "nested" / "demo"
+        moved_implementation.mkdir(parents=True)
+        app.implementation_path = moved_implementation
+        handler.set_config_value("project_folder", "../project")
+
+        self.assertEqual(handler.get_project_folder(), self.project_folder.resolve())
+
+    def test_project_folder_missing_and_invalid_associations(self):
+        implementation = self.project_folder / "demo"
+        implementation.mkdir(parents=True)
+
+        class ResolutionApp(QtCore.QObject):
+            pass
+
+        app = ResolutionApp()
+        app.implementation_path = implementation
+        app.microscope_config_path = implementation / "demo.scopefoundry"
+        app.log = Mock()
+        handler = ConfigurationHandler(app)
+
+        self.assertIsNone(handler.get_project_folder())
+        with self.assertRaises(ValueError):
+            handler.set_project_folder(self.project_folder)
+        handler.set_config_value("project_folder", "../missing-project")
+        with self.assertRaises(ValueError):
+            handler.get_project_folder()
+
+
+if __name__ == "__main__":
+    unittest.main()

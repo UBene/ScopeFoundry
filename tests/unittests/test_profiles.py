@@ -7,8 +7,8 @@ from unittest.mock import patch
 from qtpy import QtCore, QtTest, QtWidgets
 
 from ScopeFoundry import BaseMicroscopeApp, ini_io
-from ScopeFoundry.base_app.profile_manager import ProfileManager
-from ScopeFoundry.base_app.state_history import StateHistory
+from ScopeFoundry.base_app.profile_ui import ProfileManager
+from ScopeFoundry.base_app.state_history_ui import StateHistoryUI
 from ScopeFoundry.tests.unittests.test_settings_io import Hardware1, Measure1
 from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 
@@ -16,7 +16,13 @@ from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 class ProfileTest(unittest.TestCase):
 
     def setUp(self):
-        self.app = BaseMicroscopeApp([])
+        self._working_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._working_dir.cleanup)
+        self.app = BaseMicroscopeApp(
+            [],
+            headless=True,
+            working_dir=Path(self._working_dir.name),
+        )
         self.addCleanup(close_app_widgets, self.app)
         self.ms = self.app.add_measurement(Measure1(self.app))
         self.hw = self.app.add_hardware(Hardware1(self.app))
@@ -26,13 +32,13 @@ class ProfileTest(unittest.TestCase):
 
     def test_profile_saves_selected_components_and_window_positions(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            self.app.profile_manager.profiles_dir = Path(temp_dir)
+            self.app.profile_ui.profiles_dir = Path(temp_dir)
             self.app.settings["sample"] = "not saved"
             self.hws["float"] = 2.0
             self.hws["choices"] = 1
             self.mms["float"] = 3.0
 
-            self.app.profile_manager.save_profile(
+            self.app.profile_ui.save_profile(
                 "test profile",
                 setting_paths=["hw/hardware1/choices", "hw/hardware1/float"],
             )
@@ -49,7 +55,7 @@ class ProfileTest(unittest.TestCase):
             self.mms["float"] = 5.0
             self.app.settings["sample"] = "changed"
 
-            self.app.profile_manager.load_profile("test profile")
+            self.app.profile_ui.load_profile("test profile")
 
             self.assertEqual(self.hws["float"], 4.0)
             self.assertEqual(self.hws["choices"], 1)
@@ -58,7 +64,7 @@ class ProfileTest(unittest.TestCase):
 
     def test_startup_profile_is_persistent_and_independent_of_last_selection(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            manager = self.app.profile_manager
+            manager = self.app.profile_ui
             manager.profiles_dir = Path(temp_dir) / "profiles"
             config_path = Path(temp_dir) / "app" / "test.scopefoundry"
             manager.save_profile(
@@ -82,7 +88,7 @@ class ProfileTest(unittest.TestCase):
             load_profile.assert_called_once_with("startup choice")
 
     def test_profile_settings_tree_cascades_component_checks(self):
-        tree, components, settings = self.app.profile_manager._make_settings_tree(
+        tree, components, settings = self.app.profile_ui._make_settings_tree(
             "measure1"
         )
         hardware_item = components["hw/hardware1"]
@@ -122,32 +128,32 @@ class ProfileTest(unittest.TestCase):
 
     def test_update_selected_profile_preserves_settings_subset(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            self.app.profile_manager.profiles_dir = Path(temp_dir)
+            self.app.profile_ui.profiles_dir = Path(temp_dir)
             self.hws["choices"] = 1
             self.hws["float"] = 2.0
-            self.app.profile_manager.save_profile(
+            self.app.profile_ui.save_profile(
                 "selected profile", setting_paths=["hw/hardware1/choices"]
             )
 
             self.assertEqual(
-                self.app.profile_manager.selected_profile_name, "selected profile"
+                self.app.profile_ui.selected_profile_name, "selected profile"
             )
             self.hws["choices"] = 2
             self.hws["float"] = 3.0
-            self.app.profile_manager.update_selected_profile()
+            self.app.profile_ui.update_selected_profile()
 
             profile_settings = ini_io.load_settings(
                 Path(temp_dir) / "selected profile" / "settings.ini"
             )
             self.assertEqual(list(profile_settings), ["hw/hardware1/choices"])
             self.hws["choices"] = 3
-            self.app.profile_manager.load_profile("selected profile")
+            self.app.profile_ui.load_profile("selected profile")
             self.assertEqual(self.hws["choices"], 2)
             self.assertEqual(self.hws["float"], 3.0)
 
     def test_profile_editor_saves_window_layout_metadata(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            manager = self.app.profile_manager
+            manager = self.app.profile_ui
             manager.profiles_dir = Path(temp_dir)
             manager.save_profile("p", setting_paths=[])
             self.assertEqual(
@@ -191,7 +197,7 @@ class ProfileTest(unittest.TestCase):
 
     def test_new_profile_menu_selects_connected_hardware_and_measurement(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            manager = self.app.profile_manager
+            manager = self.app.profile_ui
             manager.profiles_dir = Path(temp_dir)
             manager.save_profile("existing", setting_paths=[])
             with patch.object(self.hw, "connect"):
@@ -214,13 +220,21 @@ class ProfileTest(unittest.TestCase):
 
             tree = editor.findChild(QtWidgets.QTreeWidget)
             items = {}
-            iterator = QtWidgets.QTreeWidgetItemIterator(tree)
-            while iterator.value():
-                item = iterator.value()
-                path = item.data(0, QtCore.Qt.ItemDataRole.UserRole)
-                if path:
-                    items[path] = item
-                iterator += 1
+
+            def walk_tree_items(item):
+                yield item
+                for child_index in range(item.childCount()):
+                    yield from walk_tree_items(item.child(child_index))
+
+            top_level_items = (
+                tree.topLevelItem(index)
+                for index in range(tree.topLevelItemCount())
+            )
+            for top_level_item in top_level_items:
+                for item in walk_tree_items(top_level_item):
+                    path = item.data(0, QtCore.Qt.ItemDataRole.UserRole)
+                    if path:
+                        items[path] = item
             checked = QtCore.Qt.CheckState.Checked
             choices = items["hw/hardware1/choices"]
             self.assertEqual(choices.checkState(0), checked)
@@ -236,7 +250,7 @@ class ProfileTest(unittest.TestCase):
 
     def test_favorite_profile_gets_menu_bar_button(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            manager = self.app.profile_manager
+            manager = self.app.profile_ui
             manager.profiles_dir = Path(temp_dir)
             manager.save_profile("fav", setting_paths=[])
             manager.save_profile("plain", setting_paths=[])
@@ -288,7 +302,7 @@ class ProfileTest(unittest.TestCase):
 
     def test_history_restores_state_and_retains_configured_limit(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            history = self.app.profile_manager.history
+            history = self.app.profile_ui.history
             history.history_dir = Path(temp_dir) / "history"
             self.hws["choices"] = 1
             first_entry = history.save_snapshot("checkpoint")
@@ -299,13 +313,19 @@ class ProfileTest(unittest.TestCase):
             for index in range(history.max_entries + 1):
                 self.hws["choices"] = index % 4
                 history.save_snapshot(f"checkpoint {index}")
-            self.assertEqual(len(history._entry_paths()), history.max_entries)
-            reloaded_history = StateHistory(self.app, history.history_dir)
-            self.assertEqual(len(reloaded_history._entry_paths()), history.max_entries)
+            self.assertEqual(
+                len(history.manager.entry_paths()),
+                history.max_entries,
+            )
+            reloaded_history = StateHistoryUI(self.app, history.history_dir)
+            self.assertEqual(
+                len(reloaded_history.manager.entry_paths()),
+                history.max_entries,
+            )
 
     def test_history_menu_item_restores_snapshot(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            history = self.app.profile_manager.history
+            history = self.app.profile_ui.history
             history.history_dir = Path(temp_dir) / "history"
             self.hws["choices"] = 1
             entry = history.save_snapshot("menu checkpoint")
@@ -322,7 +342,7 @@ class ProfileTest(unittest.TestCase):
             self.assertEqual(self.hws["choices"], 1)
 
     def _make_undoable_change(self):
-        history = self.app.profile_manager.history
+        history = self.app.profile_ui.history
         initial_value = self.app.settings["sample"]
         history.save_snapshot("baseline")
         self.app.settings["sample"] = "changed"
@@ -359,12 +379,14 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(self.app.settings["sample"], "changed")
 
     def test_nested_measurement_start_skips_history(self):
-        history = self.app.profile_manager.history
         nested = self.app.measurements["measure1"]
         with (
             patch.object(nested, "_start") as start_measurement,
             patch.object(nested, "is_measuring", side_effect=[True, False]),
-            patch.object(history, "save_snapshot") as save_snapshot,
+            patch.object(
+                self.app.state_history,
+                "save_snapshot",
+            ) as save_snapshot,
         ):
             self.ms.start_nested_measure_and_wait(nested)
 
@@ -372,10 +394,12 @@ class ProfileTest(unittest.TestCase):
         save_snapshot.assert_not_called()
 
     def test_settings_autosave_records_history(self):
-        history = self.app.profile_manager.history
         with (
             patch.object(self.app, "settings_save_ini") as save_settings,
-            patch.object(history, "save_snapshot") as save_snapshot,
+            patch.object(
+                self.app.state_history,
+                "save_snapshot",
+            ) as save_snapshot,
         ):
             self.app.settings_auto_save_ini()
 
@@ -383,9 +407,11 @@ class ProfileTest(unittest.TestCase):
         save_snapshot.assert_called_once_with("Settings autosaved")
 
     def test_app_close_records_history_before_disconnect(self):
-        history = self.app.profile_manager.history
         with (
-            patch.object(history, "save_snapshot") as save_snapshot,
+            patch.object(
+                self.app.state_history,
+                "save_snapshot",
+            ) as save_snapshot,
             patch.object(
                 self.hw.settings, "disconnect_all_from_hardware"
             ) as disconnect,
