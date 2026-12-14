@@ -4,8 +4,6 @@ import json
 import inspect
 import os
 import re
-import stat
-import tempfile
 from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
@@ -213,12 +211,10 @@ def available_component_name(name, collection):
     return name
 
 
-class ComponentPicker(QtWidgets.QDialog):
+class ComponentPicker(QtWidgets.QWidget):
     def __init__(self, manager):
-        super().__init__(manager.app.ui)
+        super().__init__()
         self.manager = manager
-        self.setWindowTitle("Add hardware or measurement")
-        self.resize(750, 450)
         layout = QtWidgets.QVBoxLayout(self)
         self.tabs = QtWidgets.QTabWidget()
         self.builtin_page = QtWidgets.QWidget()
@@ -256,12 +252,12 @@ class ComponentPicker(QtWidgets.QDialog):
         )
         layout.addWidget(self.tabs)
         layout.addWidget(self.add_hint)
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.StandardButton.Close
-        )
-        self.add_button = buttons.addButton(
-            "Add selected", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole
-        )
+        buttons = QtWidgets.QWidget()
+        button_layout = QtWidgets.QHBoxLayout(buttons)
+        button_layout.setContentsMargins(0, 0, 0, 0)
+        button_layout.addStretch(1)
+        self.add_button = QtWidgets.QPushButton("Add selected")
+        button_layout.addWidget(self.add_button)
         self.initially_hidden_checkbox = QtWidgets.QCheckBox(
             "Hidden on startup (faster startup)"
         )
@@ -288,7 +284,6 @@ class ComponentPicker(QtWidgets.QDialog):
         self.builtin_list.itemSelectionChanged.connect(self.update_add_button)
         self.list.itemChanged.connect(self.filter_items)
         self.builtin_list.itemChanged.connect(self.filter_items)
-        buttons.rejected.connect(self.reject)
         layout.addLayout(options)
         self.tabs.setCurrentWidget(self.folder_page)
         self.refresh_builtins()
@@ -793,18 +788,10 @@ class DynamicComponents:
         self.order = []
 
     def show_picker(self):
-        ComponentPicker(self).exec_()
+        self.app.show_app_settings("components")
 
     def show_saved_editor(self):
-        try:
-            entries = self._saved_entries(self._read_config())
-        except (OSError, ValueError) as error:
-            self.app.log.exception("Could not read saved components")
-            QtWidgets.QMessageBox.warning(
-                self.app.ui, "Could not read saved components", str(error)
-            )
-            return
-        SavedComponentsEditor(self, entries).exec_()
+        self.app.show_app_settings("components")
 
     def _saved_entries(self, config):
         entries = config.get(self.config_key, [])
@@ -996,19 +983,7 @@ class DynamicComponents:
             self.app.remove_measurement(name)
 
     def _save_config(self, config):
-        path = self.app.microscope_config_path
-        data = json.dumps(config, indent=2) + "\n"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as file:
-                file.write(data)
-            if path.exists():
-                os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
-            os.replace(temporary, path)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+        self.app.configuration_handler.save_config(config)
 
     def _entry_for_source(self, source, arguments):
         entry = source.as_dict()
