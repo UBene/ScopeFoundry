@@ -203,7 +203,7 @@ class LoggedQuantity(QtCore.QObject):
 
     @property
     def val_str(self):
-        self.coerce_to_str(self.val)
+        return self.coerce_to_str(self.val)
 
     def _expand_choices(self, choices: Iterable) -> Union[Tuple[str, Any], None]:
         """returns [(name, val)...] or None"""
@@ -212,10 +212,10 @@ class LoggedQuantity(QtCore.QObject):
         return [_expand_choice(c, self.dtype) for c in choices]
 
     def __str__(self):
-        return f"{self.name} = {self.val}"
+        return f"{self.path} = {self.val}"
 
     def __repr__(self):
-        return f"LQ: {self.name} = {self.val}"
+        return f"LQ: {self.path} = {self.val}"
 
     def read_from_hardware(self, send_signal: bool = True):
         self.log.debug(f"{self.name}: read_from_hardware send_signal={send_signal}")
@@ -228,7 +228,7 @@ class LoggedQuantity(QtCore.QObject):
             )
         else:
             self.log.warning(
-                f"{self.name} read_from_hardware called when not connected to hardware"
+                f"{self.path} read_from_hardware called when not connected to hardware"
             )
         return self.val
 
