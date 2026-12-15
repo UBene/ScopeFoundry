@@ -54,6 +54,7 @@ Recommendation definitions remain code, not configuration.
 | Legacy `tools_defaults.ini` | blue | project or application | migrate or delete |
 | Git unavailable | orange | project | installation guidance |
 | Application launcher missing | blue | application | create launcher |
+| Windows desktop shortcut missing | blue | application | create desktop shortcut |
 | ScopeFoundry update available | orange | project | update ScopeFoundry |
 | ScopeFoundry update check failed | blue | project | dismiss |
 
@@ -61,10 +62,14 @@ Git is optional for normal Project Folder operations. GitHub publish and
 Component subtree workflows require Git; publishing also requires GitHub CLI
 authentication.
 
+The Windows desktop shortcut is named after the Application's `name` (falling
+back to the entry file name) and uses the ScopeFoundry logo icon.
+
 The action inventory is `open-project-folder`, `create-project-marker`,
 `select-project-folder`, `migrate-tools-config`, `delete-legacy-tools-config`,
 `install-git-guidance`, `dismiss`, `restore-dismissed`, `create-app-launcher`,
-and `update-scopefoundry`. Automatic Git installation is outside the engine.
+`create-desktop-shortcut`, and `update-scopefoundry`. Automatic Git installation
+is outside the engine.
 
 ### Public results
 

@@ -120,13 +120,11 @@ class BaseMicroscopeApp(BaseApp):
             implementation_path=self.implementation_path,
             application_config_path=self.microscope_config_path,
             application_entry_path=self.implementation_file,
+            application_name=self.name,
         )
         from .recommendations_ui import RecommendationsUI
 
         self.recommendations_ui = RecommendationsUI(self)
-        self.recommendations_ui.application.refresh_lightweight()
-        self.recommendations_ui.update_preferences_indicator()
-        self.recommendations_ui.start_update_probe()
         self._setup_log_file_handler()
         self._setup_settings_operations(**kwargs)
 
@@ -155,6 +153,8 @@ class BaseMicroscopeApp(BaseApp):
 
         self.dynamic_components = DynamicComponents(self)
         self._setup_ui_base()
+        self.recommendations_ui.application.refresh_lightweight()
+        self.recommendations_ui.start_update_probe()
         self._setup_ui_buttons()
         self._setup_ui_tree_column()
         if self.mdi:

@@ -76,6 +76,7 @@ class RecommendationContext:
     implementation_path: Optional[Path] = None
     application_config_path: Optional[Path] = None
     application_entry_path: Optional[Path] = None
+    application_name: Optional[str] = None
     update_probe_result: Optional[dict] = None
 
 
@@ -110,6 +111,7 @@ class RecommendationEngine:
         implementation_path=None,
         application_config_path=None,
         application_entry_path=None,
+        application_name=None,
     ) -> None:
         self.context = RecommendationContext(
             project_folder=Path(project_folder).expanduser().resolve()
@@ -124,6 +126,7 @@ class RecommendationEngine:
             application_entry_path=Path(application_entry_path).expanduser().resolve()
             if application_entry_path
             else None,
+            application_name=application_name or None,
             update_probe_result=None,
         )
         self._checks: Dict[str, Check] = {}
@@ -141,6 +144,7 @@ class RecommendationEngine:
         self.register_check("legacy-tools-config", _check_legacy_tools_config)
         self.register_check("git-availability", _check_git_availability)
         self.register_check("application-launcher", _check_application_launcher)
+        self.register_check("windows-desktop-shortcut", _check_windows_desktop_shortcut)
         self.register_check("scopefoundry-update", _check_scopefoundry_update)
 
         self.register_action("open-project-folder", _open_project_folder)
@@ -150,6 +154,7 @@ class RecommendationEngine:
         self.register_action("delete-legacy-tools-config", _delete_legacy_tools_config)
         self.register_action("install-git-guidance", _git_guidance)
         self.register_action("create-app-launcher", _create_application_launcher)
+        self.register_action("create-desktop-shortcut", _create_desktop_shortcut)
         self.register_action("update-scopefoundry", _update_scopefoundry)
         self.register_action("dismiss", self.dismiss)
         self.register_action("restore-dismissed", self.restore_dismissed)
@@ -187,6 +192,7 @@ class RecommendationEngine:
                 "legacy-tools-config",
                 "git-availability",
                 "application-launcher",
+                "windows-desktop-shortcut",
             )
         )
 
@@ -470,6 +476,39 @@ def _application_launcher_path(context: RecommendationContext) -> Optional[Path]
     return entry_path.parent / f"{entry_path.stem}{suffix}"
 
 
+_INVALID_FILENAME_CHARS = re.compile(r'[\\/:*?"<>|]')
+
+
+def _sanitize_filename(name: str) -> str:
+    return _INVALID_FILENAME_CHARS.sub("_", name).strip() or "Application"
+
+
+def _shortcut_name(context: RecommendationContext) -> Optional[str]:
+    if context.application_name:
+        return _sanitize_filename(context.application_name)
+    if context.application_entry_path is not None:
+        return context.application_entry_path.stem
+    return None
+
+
+def _scopefoundry_icon_path() -> Path:
+    return (
+        Path(__file__).resolve().parent
+        / "base_app"
+        / "icons"
+        / "scopefoundry_logo2_1024.ico"
+    )
+
+
+def _windows_desktop_shortcut_path(
+    context: RecommendationContext,
+) -> Optional[Path]:
+    name = _shortcut_name(context)
+    if name is None:
+        return None
+    return Path.home() / "Desktop" / f"{name}.lnk"
+
+
 def _application_launcher_location_message(
     context: RecommendationContext,
 ) -> str:
@@ -477,8 +516,7 @@ def _application_launcher_location_message(
     if launcher is None:
         return "A platform launcher will be created for this Application."
     if os.name == "nt" or sys.platform.startswith("win"):
-        desktop = Path.home() / "Desktop"
-        shortcut = desktop / f"{context.application_entry_path.stem}.lnk"
+        shortcut = _windows_desktop_shortcut_path(context)
         return (
             f"Windows: create {launcher} and a desktop shortcut at "
             f"{shortcut}."
@@ -513,6 +551,38 @@ def _check_application_launcher(
             ),
         ),
         reason="The running Application has no launcher file in its resolved Project Folder.",
+    )
+
+
+def _check_windows_desktop_shortcut(
+    context: RecommendationContext,
+) -> Optional[Recommendation]:
+    if not (os.name == "nt" or sys.platform.startswith("win")):
+        return None
+    launcher = _application_launcher_path(context)
+    if launcher is None or not launcher.is_file():
+        return None
+    shortcut = _windows_desktop_shortcut_path(context)
+    if shortcut is None or shortcut.is_file():
+        return None
+    return Recommendation(
+        id="windows-desktop-shortcut",
+        title="Create a desktop shortcut for this Application",
+        message=(
+            f"A Windows launcher exists at {launcher}, but no desktop "
+            f"shortcut was found at {shortcut}."
+        ),
+        severity="blue",
+        scope="application",
+        blocked_features=(),
+        actions=(
+            RecommendationAction(
+                "create-desktop-shortcut",
+                "Create desktop shortcut",
+                "Create a Windows desktop shortcut that launches this Application.",
+            ),
+        ),
+        reason="The Windows launcher is present, but its desktop shortcut is missing.",
     )
 
 
@@ -700,20 +770,26 @@ def _create_windows_desktop_shortcut(
     context: RecommendationContext,
     launcher: Path,
 ) -> bool:
-    if context.application_entry_path is None:
+    shortcut = _windows_desktop_shortcut_path(context)
+    if shortcut is None:
         return False
-    desktop = Path.home() / "Desktop"
-    desktop.mkdir(parents=True, exist_ok=True)
-    shortcut = desktop / f"{context.application_entry_path.stem}.lnk"
+    shortcut.parent.mkdir(parents=True, exist_ok=True)
 
     def ps_quote(value: Path) -> str:
         return str(value).replace("'", "''")
 
+    icon_path = _scopefoundry_icon_path()
+    icon_line = (
+        f"$Shortcut.IconLocation = '{ps_quote(icon_path)},0'\n"
+        if icon_path.is_file()
+        else ""
+    )
     script = (
         "$WshShell = New-Object -ComObject WScript.Shell\n"
         f"$Shortcut = $WshShell.CreateShortcut('{ps_quote(shortcut)}')\n"
         f"$Shortcut.TargetPath = '{ps_quote(launcher)}'\n"
         f"$Shortcut.WorkingDirectory = '{ps_quote(context.project_folder)}'\n"
+        f"{icon_line}"
         "$Shortcut.Save()\n"
     )
     try:
@@ -765,6 +841,16 @@ def _create_application_launcher(
     elif os.name == "nt" or sys.platform.startswith("win"):
         _create_windows_desktop_shortcut(context, launcher)
     return True
+
+
+def _create_desktop_shortcut(
+    context: RecommendationContext,
+    parameters: dict,
+) -> bool:
+    launcher = _application_launcher_path(context)
+    if launcher is None or not launcher.is_file():
+        return False
+    return _create_windows_desktop_shortcut(context, launcher)
 
 
 def _migrate_tools_config(context: RecommendationContext, parameters: dict) -> bool:

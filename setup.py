@@ -59,6 +59,7 @@ setup(
         "": [
             "*.ui",
             "*.icns",
+            "*.ico",
             "*.png",
             "*.svg",
             "*.qss",

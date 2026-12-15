@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 import unittest
 import os
@@ -16,6 +17,9 @@ from ScopeFoundry.base_app.recommendations_ui import (
     RecommendationApplicationAdapter,
     RecommendationsUI,
 )
+from ScopeFoundry.base_app.configuration_handler import ConfigurationHandler
+from ScopeFoundry import BaseMicroscopeApp
+from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 
 
 class RecommendationEngineTests(unittest.TestCase):
@@ -389,6 +393,146 @@ class RecommendationEngineTests(unittest.TestCase):
             )
         )
 
+    def test_windows_desktop_shortcut_recommendation_requires_launcher_present(self):
+        import ScopeFoundry.recommendations as recommendations
+
+        engine = self.engine()
+        (self.project / ".scopefoundry").mkdir(parents=True)
+        (self.project / ".scopefoundry" / "tools.ini").write_text(
+            "[tools]\n",
+            encoding="utf-8",
+        )
+        self.app_config.write_text(
+            '{"project_folder": ".."}\n',
+            encoding="utf-8",
+        )
+        fake_home = Path(self.temp.name) / "home"
+
+        with patch.object(Path, "home", return_value=fake_home):
+            # No launcher file yet: the shortcut recommendation must not appear.
+            self.assertFalse(
+                any(
+                    item.id == "windows-desktop-shortcut"
+                    for item in engine.refresh()
+                )
+            )
+
+            launcher = recommendations._application_launcher_path(engine.context)
+            launcher.parent.mkdir(parents=True, exist_ok=True)
+            launcher.write_text("@echo off\r\n", encoding="utf-8", newline="")
+
+            record = next(
+                item for item in engine.refresh()
+                if item.id == "windows-desktop-shortcut"
+            )
+            self.assertEqual(record.severity, "blue")
+            self.assertEqual(
+                {action.id for action in record.actions},
+                {"create-desktop-shortcut"},
+            )
+
+            shortcut = fake_home / "Desktop" / "demo_app.lnk"
+
+            def fake_create_shortcut(context, launcher_path):
+                shortcut.parent.mkdir(parents=True, exist_ok=True)
+                shortcut.write_text("", encoding="utf-8")
+                return True
+
+            with patch.object(
+                recommendations,
+                "_create_windows_desktop_shortcut",
+                side_effect=fake_create_shortcut,
+            ):
+                result = engine.resolve(record.id, "create-desktop-shortcut", {})
+
+            self.assertTrue(result.changed)
+            self.assertTrue(shortcut.is_file())
+            self.assertFalse(
+                any(
+                    item.id == "windows-desktop-shortcut"
+                    for item in engine.refresh()
+                )
+            )
+
+    def test_windows_desktop_shortcut_recommendation_is_windows_only(self):
+        import ScopeFoundry.recommendations as recommendations
+
+        engine = self.engine()
+        (self.project / ".scopefoundry").mkdir(parents=True)
+        (self.project / ".scopefoundry" / "tools.ini").write_text(
+            "[tools]\n",
+            encoding="utf-8",
+        )
+        self.app_config.write_text(
+            '{"project_folder": ".."}\n',
+            encoding="utf-8",
+        )
+        fake_home = Path(self.temp.name) / "home"
+
+        with (
+            patch.object(Path, "home", return_value=fake_home),
+            patch.object(recommendations.os, "name", "posix"),
+            patch.object(recommendations.sys, "platform", "linux"),
+        ):
+            launcher = self.implementation / "demo_app.sh"
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            self.assertFalse(
+                any(
+                    item.id == "windows-desktop-shortcut"
+                    for item in engine.refresh()
+                )
+            )
+
+    def test_windows_desktop_shortcut_uses_application_name_and_icon(self):
+        import ScopeFoundry.recommendations as recommendations
+
+        entry = self.implementation / "demo_app.py"
+        engine = RecommendationEngine(
+            project_folder=self.project,
+            implementation_path=self.implementation,
+            application_config_path=self.app_config,
+            application_entry_path=entry,
+            application_name="My Cool App: v2",
+        )
+        fake_home = Path(self.temp.name) / "home"
+
+        with patch.object(Path, "home", return_value=fake_home):
+            shortcut = recommendations._windows_desktop_shortcut_path(
+                engine.context
+            )
+            self.assertEqual(
+                shortcut, fake_home / "Desktop" / "My Cool App_ v2.lnk"
+            )
+
+            launcher = self.implementation / "demo_app.bat"
+            captured = {}
+
+            def fake_run(args, **kwargs):
+                captured["script"] = args[-1]
+                shortcut.parent.mkdir(parents=True, exist_ok=True)
+                shortcut.write_text("", encoding="utf-8")
+                return subprocess.CompletedProcess(args, 0)
+
+            with patch.object(
+                recommendations.subprocess, "run", side_effect=fake_run
+            ):
+                created = recommendations._create_windows_desktop_shortcut(
+                    engine.context, launcher
+                )
+
+            self.assertTrue(created)
+            script = captured["script"]
+            self.assertIn(f"CreateShortcut('{shortcut}')", script)
+            self.assertIn("IconLocation", script)
+            self.assertIn("scopefoundry_logo2_1024.ico", script)
+
+    def test_scopefoundry_icon_asset_exists(self):
+        import ScopeFoundry.recommendations as recommendations
+
+        icon_path = recommendations._scopefoundry_icon_path()
+        self.assertTrue(icon_path.is_file())
+
     def test_dismissal_is_persisted_and_restore_rechecks(self):
         (self.project / ".scopefoundry").mkdir(parents=True)
         (self.project / ".scopefoundry" / "tools.ini").write_text(
@@ -444,6 +588,7 @@ class RecommendationEngineTests(unittest.TestCase):
             microscope_config_path = self.app_config
             implementation_file = self.implementation / "demo_app.py"
             recommendation_engine = engine
+            name = "demo"
 
         app = Application()
         adapter = RecommendationApplicationAdapter(app, engine)
@@ -492,6 +637,73 @@ class RecommendationEngineTests(unittest.TestCase):
             "background-color",
             button.styleSheet(),
         )
+
+    def test_application_startup_checks_after_main_window_exists(self):
+        active = Recommendation(
+            id="startup-test",
+            title="Startup recommendation",
+            message="An action is available.",
+            severity="orange",
+            scope="application",
+        )
+        original_refresh = RecommendationApplicationAdapter.refresh_lightweight
+        original_probe = RecommendationsUI.start_update_probe
+
+        for records in ((active,), ()):
+            with self.subTest(active=bool(records)):
+                events = []
+
+                class Application(BaseMicroscopeApp):
+                    def setup(self):
+                        events.append(("setup", hasattr(self, "ui")))
+                        self.engine_during_setup = self.recommendation_engine
+
+                def refresh_after_window(adapter):
+                    events.append(("refresh", hasattr(adapter.app, "ui")))
+                    return original_refresh(adapter)
+
+                def probe_after_window(recommendations_ui):
+                    events.append(("probe", hasattr(recommendations_ui.app, "ui")))
+                    return original_probe(recommendations_ui)
+
+                with (
+                    patch(
+                        "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+                        return_value=self.implementation / "demo_app.py",
+                    ),
+                    patch.object(
+                        ConfigurationHandler, "get_project_folder",
+                        return_value=self.project,
+                    ),
+                    patch.object(RecommendationEngine, "refresh", return_value=records),
+                    patch.object(
+                        RecommendationApplicationAdapter,
+                        "refresh_lightweight",
+                        refresh_after_window,
+                    ),
+                    patch.object(
+                        RecommendationsUI, "start_update_probe", probe_after_window
+                    ),
+                ):
+                    app = Application([], headless=True, working_dir=self.implementation)
+                    try:
+                        self.assertIs(app.engine_during_setup, app.recommendation_engine)
+                        self.assertEqual(
+                            events,
+                            [("setup", False), ("refresh", True), ("probe", True)],
+                        )
+                        self.assertEqual(app.recommendation_btn.isHidden(), not records)
+                        self.assertEqual(
+                            app.recommendations_ui._update_probe_cache,
+                            {"update_available": False},
+                        )
+                        if records:
+                            self.assertIn("ORANGE", app.recommendation_btn.toolTip())
+                            self.assertIn(
+                                "background-color", app.recommendation_btn.styleSheet()
+                            )
+                    finally:
+                        close_app_widgets(app)
 
     def test_custom_check_and_action_are_supported(self):
         engine = self.engine()

@@ -8,6 +8,7 @@ from ScopeFoundry.recommendations import (
     RecommendationEngine,
     _application_launcher_path,
     _probe_scopefoundry_update,
+    _windows_desktop_shortcut_path,
 )
 
 
@@ -65,6 +66,7 @@ class RecommendationApplicationAdapter:
             implementation_path=self.app.implementation_path,
             application_config_path=self.app.microscope_config_path,
             application_entry_path=self.app.implementation_file,
+            application_name=self.app.name,
         )
         self.app.recommendation_engine = self.engine
         return self.engine
@@ -413,11 +415,7 @@ class RecommendationsUI:
             launcher = _application_launcher_path(self.engine.context)
             if launcher is not None:
                 if os.name == "nt" or sys.platform.startswith("win"):
-                    shortcut = (
-                        Path.home()
-                        / "Desktop"
-                        / f"{self.app.implementation_file.stem}.lnk"
-                    )
+                    shortcut = _windows_desktop_shortcut_path(self.engine.context)
                     detail = (
                         f"Launcher created at:\n{launcher}\n\n"
                         f"Desktop shortcut:\n{shortcut}"
@@ -429,6 +427,13 @@ class RecommendationsUI:
                     "Application launcher created",
                     detail,
                 )
+        if action.id == "create-desktop-shortcut" and result.changed:
+            shortcut = _windows_desktop_shortcut_path(self.engine.context)
+            QtWidgets.QMessageBox.information(
+                self.app.ui,
+                "Desktop shortcut created",
+                f"Desktop shortcut created at:\n{shortcut}",
+            )
         if result.changed:
             self.refresh_project_preferences()
             self.refresh_recommendations_preferences()
