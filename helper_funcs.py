@@ -421,7 +421,7 @@ def find_matches(keys, patterns):
 
 def filter_with_patterns(
     keys, include_patterns=None, exclude_patterns=None
-):  # -> list[str]:
+):  # -> List[str]:
     """returns keys to match include and exclude patterns"""
     if include_patterns:
         # reduce possible keys to the ones satisfying the pattern

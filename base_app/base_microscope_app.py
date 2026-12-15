@@ -1783,7 +1783,7 @@ class BaseMicroscopeApp(BaseApp):
         measure.update_display()
         self.bring_measure_ui_to_front(measure)
 
-    def show_app_settings(self, tab: str | None = None) -> None:
+    def show_app_settings(self, tab: Optional[str] = None) -> None:
         if hasattr(self, "recommendations_ui"):
             self.recommendations_ui.application.refresh_lightweight()
             self.recommendations_ui.update_preferences_indicator()

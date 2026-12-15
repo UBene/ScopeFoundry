@@ -5,7 +5,7 @@ import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterable, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 
 DEFAULT_PROFILE_METADATA = {
@@ -42,7 +42,7 @@ class ProfileLoadResult:
 class ProfileStartupPlan:
     action: str
     profile_name: str = ""
-    legacy_ini_files: tuple[Path, ...] = ()
+    legacy_ini_files: Tuple[Path, ...] = ()
 
 
 class ProfileStore:
@@ -53,7 +53,7 @@ class ProfileStore:
     def set_profiles_dir(self, profiles_dir: Path) -> None:
         self.profiles_dir = Path(profiles_dir)
 
-    def profile_names(self) -> list[str]:
+    def profile_names(self) -> List[str]:
         if not self.profiles_dir.is_dir():
             return []
         return sorted(
@@ -329,7 +329,7 @@ class ProfileManager:
     def set_profiles_dir(self, profiles_dir: Path) -> None:
         self.store.set_profiles_dir(profiles_dir)
 
-    def profile_names(self) -> list[str]:
+    def profile_names(self) -> List[str]:
         return self.store.profile_names()
 
     def read_metadata(self, name: str) -> Dict[str, Any]:
@@ -380,7 +380,7 @@ class ProfileManager:
         hardware_names,
         measurement_names,
         setting_paths,
-    ) -> list[str]:
+    ) -> List[str]:
         if setting_paths is not None:
             return [
                 path

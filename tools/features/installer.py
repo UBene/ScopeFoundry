@@ -7,7 +7,7 @@ except ImportError:
     tomllib = None
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Iterable, List, Optional
 
 
 @dataclass
@@ -17,7 +17,7 @@ class InstallerResult:
     created: bool
     manifest_created: bool = False
     git_initialized: bool = False
-    warnings: list[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
 
 
 def detect_conda_environment() -> Optional[Path]:
@@ -58,7 +58,7 @@ def _init_uv(project_folder: Path, python: str) -> bool:
     return git_available
 
 
-def export_conda_dependencies() -> list[str]:
+def export_conda_dependencies() -> List[str]:
     conda = shutil.which("conda")
     if conda is None:
         raise RuntimeError("An active Conda environment was detected, but conda is unavailable")

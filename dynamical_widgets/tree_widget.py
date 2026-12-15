@@ -342,7 +342,7 @@ def remove_from_tree(
 def update_operations(
     operations: Operations,
     root_item: QtWidgets.QTreeWidgetItem,
-    children,  #: dict[str, QtWidgets.QTreeWidgetItem],
+    children,  #: Dict[str, QtWidgets.QTreeWidgetItem],
     include,
     exclude,
 ) -> None:
@@ -360,7 +360,7 @@ def update_operations(
 def update_settings(
     settings: LQCollection,
     root_item: SFQTreeWidgetItem,
-    children,  #: dict[str, SFQTreeWidgetItem],
+    children,  #: Dict[str, SFQTreeWidgetItem],
     include=None,
     exclude=None,
 ) -> None:

@@ -3,7 +3,7 @@ import os
 import re
 from pathlib import Path
 from string import Template
-from typing import Iterable
+from typing import Iterable, Tuple
 
 
 def normalized_project_folder(project_folder: Path, implementation_path: Path) -> str:
@@ -34,7 +34,7 @@ def validate_app_name(app_name: str) -> str:
     return name
 
 
-def discover_applications(project_folder: Path) -> tuple[Path, ...]:
+def discover_applications(project_folder: Path) -> Tuple[Path, ...]:
     project_folder = Path(project_folder).expanduser().resolve()
     if not project_folder.is_dir():
         return ()

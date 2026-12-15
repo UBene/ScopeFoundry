@@ -243,7 +243,7 @@ class ProfileUI:
         base_path = self.app.working_dir
         return base_path / (self.app.implementation_file.stem + "_profiles")
 
-    def _app_implementation_ini_files(self) -> list[Path]:
+    def _app_implementation_ini_files(self) -> List[Path]:
         return sorted(
             path
             for path in self.app.implementation_path.glob("*.ini")

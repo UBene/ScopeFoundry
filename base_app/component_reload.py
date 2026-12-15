@@ -4,7 +4,7 @@ import time
 import ast
 import inspect
 import sys
-from typing import Union
+from typing import Type, Union
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -91,7 +91,7 @@ def _validate_main_body(body, filename, in_class=False):
 
 def recompile_class(
     component, expected_base
-) -> Union[type[Measurement], type[HardwareComponent]]:
+) -> Union[Type[Measurement], Type[HardwareComponent]]:
     cls = type(component)
     module = sys.modules.get(cls.__module__)
     filename = getattr(module, "__file__", None)
