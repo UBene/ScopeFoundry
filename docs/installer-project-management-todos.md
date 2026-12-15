@@ -10,6 +10,7 @@ Project Management responsibility boundary. It is not a description of current b
 - [ ] Decide whether the installer should launch ScopeFoundry Tools UI or only
   explicit `create-project`/`update-project` commands.
 - [ ] Add installer smoke tests for create and update handoff.
+- [ ] 
 
 ## Project workflow
 
@@ -28,8 +29,11 @@ Project Management responsibility boundary. It is not a description of current b
 - [ ] Return one structured workflow result containing package/environment
   status and reconciliation status.
 - [ ] Separate normal and exceptional Skill synchronization status.
-- [ ] Implement application recommendation presentation.
-- [ ] Implement the ADR 0010 Git recommendation.
+- [x] Implement application recommendation presentation.
+- [x] Implement the ADR 0010 Git recommendation.
+- [x] Implement the ADR 0010 Application launcher recommendation.
+- [x] Implement the ADR 0010 ScopeFoundry update recommendation and
+  `update-scopefoundry` Tools command.
 
 ## Platform parity
 
@@ -44,5 +48,5 @@ Project Management responsibility boundary. It is not a description of current b
 - [ ] Replace low-level uv upgrade examples in the README with supported
   ScopeFoundry Tools/create/update entry points.
 - [ ] Document the Windows installer prompt and Project Folder handoff UX.
-- [ ] Add ADR 0010 recommendation implementation details after the recommendation
+- [x] Add ADR 0010 recommendation implementation details after the recommendation
   system is built.

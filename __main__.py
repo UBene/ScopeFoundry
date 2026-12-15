@@ -35,6 +35,10 @@ def print_cmds():
         "python -m ScopeFoundry update-project "
         "[--project-folder PATH] [--python VERSION]"
     )
+    print(
+        "python -m ScopeFoundry update-scopefoundry "
+        "[--project-folder PATH]"
+    )
 
 
 def build_init_parser():
@@ -153,6 +157,30 @@ def main(argv=None) -> int:
             print(f"WARNING: {warning}")
         print(f"Created Project Folder: {result.project_folder}")
         print(f"Created Application: {app_name}")
+        return 0
+
+    elif cmd in ("update-scopefoundry", "update_scopefoundry"):
+        parser = argparse.ArgumentParser(
+            prog="python -m ScopeFoundry update-scopefoundry"
+        )
+        parser.add_argument(
+            "--project-folder",
+            "--project_folder",
+            type=Path,
+            default=Path.cwd(),
+        )
+        options = parser.parse_args(tail)
+        from ScopeFoundry.tools.features.installer import upgrade_scopefoundry
+
+        try:
+            result = upgrade_scopefoundry(options.project_folder)
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as err:
+            print(
+                f"ScopeFoundry update failed: {err}",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"Updated ScopeFoundry in: {result['project_folder']}")
         return 0
 
     elif cmd in ("update-project", "update_project"):

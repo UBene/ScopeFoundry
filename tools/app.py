@@ -19,6 +19,8 @@ from ScopeFoundry.tools.pages.publish_hw import PublishHW
 from ScopeFoundry.tools.pages.welcome import WelcomePage
 from ScopeFoundry.tools.pages.ipynb import IPynbPage
 from ScopeFoundry.tools.pages.update_project import UpdateProject
+from ScopeFoundry.tools.pages.recommendations import RecommendationsPage
+from ScopeFoundry.recommendations import RecommendationEngine
 
 ROOT = Path(__file__).parent.parent
 ICONS_PATH = ROOT / "base_app/icons"
@@ -66,10 +68,16 @@ class ToolsApp(QtWidgets.QMainWindow):
         self.setCentralWidget(shell)
         self.pages: Dict[str, Page] = {}
         self.pages_index = []
+        self.recommendation_engine = RecommendationEngine(
+            project_folder=resolved_project_folder,
+        )
 
     def set_project_folder(self, project_folder) -> None:
         resolved = Path(project_folder).expanduser().resolve()
         current = Path(self.settings["project folder"]).expanduser().resolve()
+        self.recommendation_engine = RecommendationEngine(
+            project_folder=resolved,
+        )
         if resolved == current:
             self.settings_path = resolved / ".scopefoundry" / "tools.ini"
             self.load_project_settings()
@@ -241,6 +249,7 @@ def start_app(page=START_PAGE, project_folder=None) -> None:
     window.add_page(PublishHW(window))
     window.add_page(IPynbPage(window))
     window.add_page(UpdateProject(window))
+    window.add_page(RecommendationsPage(window))
     window.show()
     if page not in window.pages:
         page = START_PAGE

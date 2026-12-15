@@ -1,24 +1,95 @@
 # Application Recommendations
 
-**Status:** Draft
+**Status:** Partially implemented
 
-A recommendation describes a suggested action for the application developer. Recommendation become important when porting can not be fully automatic but can also just inform the application devs and user about new features. The existance of a recommendation can also be a marker that a specific feature is not availble. 
+This ADR gives Applications and ScopeFoundry Tools a consistent way to guide
+agreement between Core and Application developers through soft reconciliation:
+it discovers, presents, dismisses, and helps resolve Core developer
+recommendations and thereby makes feature blocking explicit.
 
-There can be 3 levels of recommendations:
+## Context
 
-- blue: informational
-- orange:  prevents certain features
-- red: critical (strongly discouraged to make breaking features)
+ScopeFoundry operations need to report conditions that affect developer or user
+action. Checks must be shareable by Application startup and ScopeFoundry Tools.
 
-Recommendation pending implementation:
+## Decision
 
-1. [orange] An unresolved Project Folder association, This recommendation is shown when startup cannot resolve the Application's `project_folder` association. It may advise the developer to select or define a Project Folder and associate it through ScopeFoundry Tools. A Project Folder is identified by the `.scopefoundry/tools.ini` marker. When
-relevant, the recommendation may advise creating this marker and migrating
+Recommendations are structured records with `id`, `title`, `message`,
+`severity`, `scope`, `state`, blocked feature IDs, blocked operation IDs,
+actions, and `reason`. `RecommendationEngine.register_check()` and
+`RecommendationEngine.register_action()` provide a lower-level public Python API
+for custom checks and actions. This API is not yet exposed as a completed
+Application developer integration or setup hook.
 
-2. [blue] When `tools_defaults.ini` is present recommend to move to .`scopefoundry/tools.ini` if not present else recommend deletion.
+### Lifecycle
 
-3. [orange] Git is not required for ScopeFoundry Project Folders or Project Management update operations. When Git is unavailable, uv may initialize the project without a VCS repository, and Project Management continues normally. The installer may recommend installing Git for version control and rollback workflows. Git is required by the existing GitHub publish and Component subtree import/pull workflows. Publishing also requires GitHub CLI plus an authenticated GitHub account; public Component imports use GitHub access but do not require a GitHub account.
+- `active`: a live check found an applicable issue.
+- `dismissed`: the user chose to hide an active issue.
+- `stale`: verification could not be completed.
 
-Recommendation presentation is not implemented. Deferred installer, Project
-Management, and recommendation work is listed in
-[Installer and Project Management TODOs](../installer-project-management-todos.md).
+Resolution means a successful live re-check no longer finds the issue. The
+recommendation is omitted; there is no persisted or returned `resolved` state.
+Applicability is recomputed, while persisted state contains dismissal decisions
+only.
+
+### Severity
+
+- `blue`: informational and never blocking.
+- `orange`: blocks only explicitly named features or operations.
+- `red`: blocks only explicitly named critical operations or unsafe features.
+
+### State storage
+
+- Project-wide decisions: `.scopefoundry/recommendations.json`
+- Application association and application decisions:
+  the Application `.scopefoundry` file
+
+Recommendation definitions remain code, not configuration.
+
+### Built-in checks
+
+| Check | Severity | Scope | Resolution actions |
+|---|---|---|---|
+| Project Folder association unresolved | orange | application | select Project Folder |
+| Legacy `tools_defaults.ini` | blue | project or application | migrate or delete |
+| Git unavailable | orange | project | installation guidance |
+| Application launcher missing | blue | application | create launcher |
+| ScopeFoundry update available | orange | project | update ScopeFoundry |
+| ScopeFoundry update check failed | blue | project | dismiss |
+
+Git is optional for normal Project Folder operations. GitHub publish and
+Component subtree workflows require Git; publishing also requires GitHub CLI
+authentication.
+
+The action inventory is `open-project-folder`, `create-project-marker`,
+`select-project-folder`, `migrate-tools-config`, `delete-legacy-tools-config`,
+`install-git-guidance`, `dismiss`, `restore-dismissed`, `create-app-launcher`,
+and `update-scopefoundry`. Automatic Git installation is outside the engine.
+
+### Public results
+
+Feature availability:
+
+```json
+{"feature_id": "github-publish", "available": false,
+ "reasons": ["git-availability"], "actions": []}
+```
+
+Resolution:
+
+```json
+{"changed": true, "recommendations": [], "capabilities": []}
+```
+
+Resolution rechecks applicability and returns affected feature capability
+updates. Mutating actions are caller-executed and confirmed by the UI.
+
+### Presentation
+
+Application startup and ScopeFoundry Tools use the same recommendation records
+and action IDs. Each UI owns presentation.
+
+The Application shows a compact severity-colored indicator beside Preferences
+only for active, non-dismissed recommendations. It opens the Recommendations
+tab and uses priority red, orange, blue. It does not modify the Preferences
+button.

@@ -162,6 +162,29 @@ def create_project(
     )
 
 
+def upgrade_scopefoundry(project_folder: Path) -> dict:
+    project_folder = project_folder.expanduser().resolve()
+    if not project_folder.is_dir():
+        raise ValueError(f"Project Folder does not exist: {project_folder}")
+    if not (project_folder / "pyproject.toml").is_file():
+        raise ValueError("Project Folder has no pyproject.toml")
+    if not uv_available():
+        raise RuntimeError("uv is required; install uv before updating ScopeFoundry")
+
+    _run(
+        ["uv", "sync", "--upgrade-package", "ScopeFoundry"],
+        project_folder,
+    )
+
+    from .project import init_project_folder
+
+    reconciliation = init_project_folder(project_folder)
+    return {
+        "project_folder": project_folder,
+        "reconciliation": reconciliation,
+    }
+
+
 def update_project(
     project_folder: Path,
     python: Optional[str] = None,

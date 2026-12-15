@@ -96,3 +96,13 @@ _Avoid_: HDF5 file, data file
 
 **Dynamic Component Lifecycle**
 The discovery and persisted state behavior for restoring, adding, renaming, configuring, removing, and rolling back a **Component** after **Application** startup.
+
+**Recommendation**
+A framework-defined or application-defined suggestion that a condition is unresolved and may affect **Application** or project features.
+
+**Recommendation State**
+The applicability lifecycle of a **Recommendation**: active, dismissed, or stale.
+A resolved **Recommendation** is not represented as a state; it is omitted after a successful live re-check no longer finds it applicable.
+
+**Feature Capability**
+The availability of a named application or project feature, with the **Recommendations** that affect it.

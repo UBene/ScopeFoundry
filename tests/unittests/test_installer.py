@@ -95,6 +95,33 @@ class TestInstaller(unittest.TestCase):
         self.assertIn(["uv", "remove", "ScopeFoundry"], commands)
         self.assertIn(["uv", "add", "ScopeFoundry"], commands)
 
+    @patch("ScopeFoundry.tools.features.installer._run")
+    @patch("ScopeFoundry.tools.features.installer.uv_available", return_value=True)
+    @patch("ScopeFoundry.tools.features.project.init_project_folder")
+    def test_upgrade_scopefoundry_runs_uv_sync_upgrade(
+        self,
+        init_project_folder,
+        uv_available,
+        run,
+    ):
+        self.project_folder.mkdir()
+        (self.project_folder / "pyproject.toml").write_text(
+            '[project]\ndependencies = ["ScopeFoundry"]\n',
+            encoding="utf-8",
+        )
+        init_project_folder.return_value = {"skill_sync_result": None}
+
+        result = installer.upgrade_scopefoundry(self.project_folder)
+
+        run.assert_called_once_with(
+            ["uv", "sync", "--upgrade-package", "ScopeFoundry"],
+            self.project_folder.resolve(),
+        )
+        self.assertEqual(
+            result["project_folder"],
+            self.project_folder.resolve(),
+        )
+
     def test_scopefoundry_requirement_detection_is_case_insensitive(self):
         self.project_folder.mkdir()
         (self.project_folder / "pyproject.toml").write_text(
