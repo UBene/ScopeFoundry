@@ -12,6 +12,7 @@ from ScopeFoundry.recommendations import (
     Recommendation,
     RecommendationAction,
     RecommendationEngine,
+    register_tools_porting_recommendation,
 )
 from ScopeFoundry.base_app.recommendations_ui import (
     RecommendationApplicationAdapter,
@@ -41,6 +42,27 @@ class RecommendationEngineTests(unittest.TestCase):
             implementation_path=self.implementation,
             application_config_path=self.app_config,
             application_entry_path=entry,
+        )
+
+    def test_tools_porting_recommendation_is_blue_and_project_scoped(self):
+        (self.project / ".scopefoundry").mkdir(parents=True)
+        (self.project / ".scopefoundry" / "tools.ini").write_text(
+            "[tools]\n",
+            encoding="utf-8",
+        )
+        engine = self.engine()
+        register_tools_porting_recommendation(engine)
+
+        record = next(
+            item
+            for item in engine.refresh()
+            if item.id == "anaconda-to-uv-porting"
+        )
+        self.assertEqual(record.severity, "blue")
+        self.assertEqual(record.scope, "project")
+        self.assertEqual(
+            {action.id for action in record.actions},
+            {"open-anaconda-to-uv-porting", "dismiss"},
         )
 
     def test_project_association_is_active_until_recheck_resolves_it(self):
@@ -165,6 +187,45 @@ class RecommendationEngineTests(unittest.TestCase):
         self.assertEqual(
             {action.id for action in record.actions},
             {"update-scopefoundry"},
+        )
+
+    @patch("ScopeFoundry.recommendations.subprocess.Popen")
+    def test_update_recommendation_opens_update_tools(self, popen):
+        (self.project / ".scopefoundry").mkdir(parents=True)
+        (self.project / ".scopefoundry" / "tools.ini").write_text(
+            "[tools]\n",
+            encoding="utf-8",
+        )
+        self.app_config.write_text(
+            '{"project_folder": ".."}\n',
+            encoding="utf-8",
+        )
+        (self.project / "pyproject.toml").write_text(
+            '[project]\ndependencies = ["ScopeFoundry"]\n',
+            encoding="utf-8",
+        )
+        engine = self.engine()
+        engine.set_update_probe_result({
+            "installed": "2.4.1",
+            "latest": "2.5.0",
+            "update_available": True,
+        })
+
+        result = engine.resolve("scopefoundry-update", "update-scopefoundry")
+
+        self.assertTrue(result.changed)
+        popen.assert_called_once_with(
+            [
+                sys.executable,
+                "-m",
+                "ScopeFoundry",
+                "tools",
+                "--project-folder",
+                str(self.project.resolve()),
+                "--page",
+                "update project",
+            ],
+            cwd=str(self.project.resolve()),
         )
 
     def test_project_recommendation_dismissal_persists_on_refresh(self):

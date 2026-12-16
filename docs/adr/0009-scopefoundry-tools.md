@@ -13,6 +13,20 @@ It provides shared, reusable operations for:
 
 The Qt and command-line interfaces use the same feature operations. 
 
+The Qt entry uses three top-level **Tools Modes**:
+
+- **Create Project** owns destination-first creation and is not a tab of an
+  existing Project Folder.
+- **Open Project** owns Project-dependent operations. It requires a selected
+  Project Folder and disables project tabs until an existing uv project is valid
+  or the marker is explicitly reconciled.
+- **IPYNB** owns H5/IPYNB operations independently and does not require a
+  Project Folder.
+
+Open Project contains New App, New Hardware, New Measurement, Publish Hardware,
+Update Project, and Recommendations. IPYNB is not a Project tab. A successful
+Create Project operation switches to Open Project and selects the created folder.
+
 The Qt Tools application operates on one explicit Project Folder. It starts
 with:
 

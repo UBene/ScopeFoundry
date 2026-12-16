@@ -24,8 +24,9 @@ from ScopeFoundry.tools.pages.new_hardware import NewHardware
 from ScopeFoundry.tools.pages.new_measurement import NewMeasurement
 from ScopeFoundry.tools.pages.publish_hw import PublishHW
 from ScopeFoundry.tools.pages.publish_on_gh import PublishOnGH
-from ScopeFoundry.tools.pages.welcome import WelcomePage
 from ScopeFoundry.tools.pages.ipynb import IPynbPage
+from ScopeFoundry.tools.pages.create_project import CreateProject
+from ScopeFoundry.tools.pages.update_project import UpdateProject
 
 
 class Tools0009Tests(unittest.TestCase):
@@ -46,6 +47,14 @@ class Tools0009Tests(unittest.TestCase):
         self.assertIn("pass", module.read_text(encoding="utf-8"))
         saved_config = json.loads(config.read_text(encoding="utf-8"))
         self.assertEqual(saved_config["project_folder"], "..")
+
+    def test_new_app_places_scopefoundryhw_at_project_root(self):
+        new_app(self.project_folder, "demo-app")
+
+        self.assertTrue((self.project_folder / "ScopeFoundryHW").is_dir())
+        self.assertFalse(
+            (self.project_folder / "demo-app" / "ScopeFoundryHW").exists()
+        )
 
     def test_new_app_does_not_overwrite_existing_application(self):
         new_app(self.project_folder, "demo")
@@ -165,7 +174,7 @@ class Tools0009Tests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         start_app.assert_called_once_with(project_folder=self.project_folder)
 
-    def test_ipynb_is_separate_from_welcome_page(self):
+    def test_ipynb_is_separate_project_independent_page(self):
         application = QtWidgets.QApplication.instance()
         if application is None:
             application = QtWidgets.QApplication([])
@@ -185,15 +194,43 @@ class Tools0009Tests(unittest.TestCase):
         )
         app.settings = app_settings
 
-        welcome = WelcomePage(app)
-        welcome.setup()
         ipynb = IPynbPage(app)
         ipynb.setup()
-
-        self.assertEqual(welcome.name, "Welcome")
         self.assertEqual(ipynb.name, "ipynb")
-        self.assertNotIn("ipynb_folder", welcome.settings)
         self.assertIn("ipynb_folder", ipynb.settings)
+
+    def test_tools_modes_include_create_open_and_ipynb(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(CreateProject(app))
+        app.add_page(UpdateProject(app))
+        app.add_page(IPynbPage(app))
+
+        app.apply_mode("Create Project")
+        self.assertEqual(app.settings["mode"], "Create Project")
+        self.assertEqual(app.tab_widget.count(), 1)
+        self.assertEqual(app.tab_widget.tabText(0), "create project")
+
+        app.apply_mode("IPYNB")
+        self.assertEqual(app.settings["mode"], "IPYNB")
+        self.assertEqual(app.tab_widget.count(), 1)
+        self.assertEqual(app.tab_widget.tabText(0), "ipynb")
+
+    def test_open_project_requires_existing_or_reconciled_project(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(NewApp(app))
+        with patch.object(app, "_missing_settings_choice", return_value="cancel"):
+            app.apply_mode("Open Project")
+
+        self.assertFalse(app.project_valid)
+        self.assertEqual(app.tab_widget.count(), 0)
 
     def test_project_folder_is_app_level_setting(self):
         application = QtWidgets.QApplication.instance()

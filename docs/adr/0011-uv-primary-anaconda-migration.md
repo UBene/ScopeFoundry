@@ -1,6 +1,6 @@
 # uv-primary Projects and Consented Anaconda Migration
 
-**Status:** Accepted
+**Status:** Implemented
 
 ScopeFoundry 2.5.0 uses uv as the primary environment workflow for new
 **Project Folders**. Existing Anaconda projects may continue or migrate explicitly;
@@ -12,15 +12,24 @@ the `create-project` and `update-project` commands. It does not duplicate Projec
 Management in its UI.
 
 Project creation uses Python 3.14 by default. Project updates preserve existing
-`.python-version` and `requires-python` constraints. Python 3.15 is not offered
-and is known to be incompatible as of 2026-12-15; Python 3.12 and below receive
+`.python-version` and `requires-python` constraints. Python 3.12 and below receive
 a compatibility warning. These values are release policy constants that should
 be easy to update in a future release.
 
-For a project with no `pyproject.toml`, an active Anaconda environment may offer
-automatic dependency export/import, manual export fallback, or continue without
-import. For a project that already has `pyproject.toml`, migration adds only
+Anaconda migration is offered only for existing-project updates while an active
+Anaconda environment is detected. It may offer automatic dependency
+export/import, manual export fallback, or continue without import. New-project
+creation has no Conda migration choice. Existing-manifest migration adds only
 explicitly approved dependencies and never replaces the manifest wholesale.
+
+ScopeFoundry Tools Open Project exposes this migration as an informational
+Anaconda to uv Porting recommendation. The recommendation is project-scoped and
+dismissible. It opens Update Project, where `conda env list --json` lists
+available environments without requiring `CONDA_PREFIX` to identify the source.
+Selecting an environment exports `environment.yml` and `requirements.txt` under
+`.scopefoundry/migration/<timestamp>/`. Extraction is separate from mutation:
+the user reviews the files and confirms Update Project before dependencies are
+added or conflicts are resolved.
 
 Before Anaconda migration or an uv update mutation, ScopeFoundry creates an
 advisory snapshot under `.scopefoundry`. The snapshot contains the existing
@@ -30,6 +39,34 @@ backup and does not restore unrelated project files.
 Package-manager and reconciliation failures remain visible. ScopeFoundry does
 not maintain a special compatibility database for native or hard-to-port
 packages; an uv or package failure is reported as a normal workflow failure.
+
+## Anaconda to uv flow
+
+```mermaid
+flowchart TD
+    Start[Existing Project Folder] --> Detect{Anaconda environment and uv state detected?}
+    Detect -->|No| ExistingUv[Continue with existing uv workflow]
+    Detect -->|Yes| Consent{User chooses migration action}
+    Consent -->|Continue| ExistingUv
+    Consent -->|Manual export| Manual[Export Conda environment manually]
+    Consent -->|Import| Export[Export compatible Conda dependencies]
+    ExistingUv --> Snapshot{Manifest mutation required?}
+    Manual --> Snapshot
+    Export --> Plan[Preserve existing manifest and identify conflicts]
+    Plan --> Review{User approves or replaces conflicts?}
+    Review -->|Keep existing| Resolve[Skip conflicting exported requirement]
+    Review -->|Replace selected| Resolve
+    Resolve --> Snapshot
+    Snapshot -->|Yes| Backup[Create advisory migration snapshot]
+    Snapshot -->|No| Reconcile
+    Backup --> Mutate[Mutate uv environment and approved dependencies]
+    Mutate --> Reconcile[Reconcile Project Folder, launcher, and Skills]
+    Reconcile --> Result[Report package, migration, snapshot, and reconciliation status]
+```
+
+Automatic import remains consented and additive. An existing direct requirement
+is preserved unless the user explicitly replaces that requirement. The snapshot
+is advisory and does not replace a complete Project Folder backup.
 
 This ADR complements [0007-project-folder-installer-associations.md](0007-project-folder-installer-associations.md),
 which remains the responsibility boundary for installers and Project Management.

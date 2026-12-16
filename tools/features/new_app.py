@@ -68,8 +68,8 @@ def new_app(
     from .project import prepare_project_marker
 
     prepare_project_marker(project_folder)
+    (project_folder / "ScopeFoundryHW").mkdir(exist_ok=True)
     for directory in (
-        "ScopeFoundryHW",
         "data",
         "docs",
         "measurements",

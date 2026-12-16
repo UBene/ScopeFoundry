@@ -55,8 +55,9 @@ Recommendation definitions remain code, not configuration.
 | Git unavailable | orange | project | installation guidance |
 | Application launcher missing | blue | application | create launcher |
 | Windows desktop shortcut missing | blue | application | create desktop shortcut |
-| ScopeFoundry update available | orange | project | update ScopeFoundry |
+| ScopeFoundry update available | orange | project | open ScopeFoundry update tools |
 | ScopeFoundry update check failed | blue | project | dismiss |
+| Anaconda to uv Porting in ScopeFoundry Tools | blue | project | open porting flow or dismiss |
 
 Git is optional for normal Project Folder operations. GitHub publish and
 Component subtree workflows require Git; publishing also requires GitHub CLI
@@ -68,8 +69,16 @@ back to the entry file name) and uses the ScopeFoundry logo icon.
 The action inventory is `open-project-folder`, `create-project-marker`,
 `select-project-folder`, `migrate-tools-config`, `delete-legacy-tools-config`,
 `install-git-guidance`, `dismiss`, `restore-dismissed`, `create-app-launcher`,
-`create-desktop-shortcut`, and `update-scopefoundry`. Automatic Git installation
-is outside the engine.
+`create-desktop-shortcut`, `update-scopefoundry`, and
+`open-anaconda-to-uv-porting`. Automatic Git installation is outside the engine.
+The `update-scopefoundry` action opens ScopeFoundry Tools on the update-project
+page; it does not perform the upgrade itself.
+
+The Anaconda to uv Porting recommendation is registered locally by ScopeFoundry
+Tools Open Project, not by the global builtin recommendation engine. It is
+informational and project-scoped. Its action opens the Update Project page; it
+does not perform extraction or uv mutation. Dismissal hides it for the Project
+Folder. There is no automatic resolved state.
 
 ### Public results
 

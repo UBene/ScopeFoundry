@@ -60,6 +60,7 @@ def build_new_app_parser():
 def build_tools_parser():
     parser = argparse.ArgumentParser(prog="python -m ScopeFoundry tools")
     parser.add_argument("--project-folder", "--project_folder", type=Path, default=None)
+    parser.add_argument("--page", default=None)
     return parser
 
 
@@ -67,7 +68,6 @@ def build_project_parser(prog):
     parser = argparse.ArgumentParser(prog=prog)
     parser.add_argument("--project-folder", "--project_folder", type=Path, default=Path.cwd())
     parser.add_argument("--python", default=None)
-    parser.add_argument("--conda-import", choices=("import", "skip"), default="skip")
     return parser
 
 
@@ -76,6 +76,35 @@ def build_create_project_parser():
     parser.add_argument("--app-name", "--app_name", default=None)
     parser.add_argument("app_name_positional", nargs="?", default=None)
     return parser
+
+
+def prompt_conda_conflicts(project_folder):
+    from ScopeFoundry.tools.features.installer import (
+        export_conda_dependencies,
+        get_manifest_dependencies,
+        plan_conda_import,
+    )
+
+    try:
+        exported = export_conda_dependencies()
+    except RuntimeError as error:
+        print(f"Conda import warning: {error}", file=sys.stderr)
+        return {}
+
+    imported, skipped, conflicts = plan_conda_import(project_folder, exported)
+    decisions = {}
+    for conflict in conflicts:
+        name = conflict.split(":", 1)[0].strip()
+        answer = input(
+            f"{conflict}. Replace existing direct requirement? [y/N]: "
+        ).strip().lower()
+        if answer in {"y", "yes"}:
+            decisions[name] = "replace"
+    for item in skipped:
+        print(f"Conda import skipped: {item}")
+    for item in imported:
+        print(f"Conda import approved: {item}")
+    return decisions
 
 
 def main(argv=None) -> int:
@@ -122,22 +151,13 @@ def main(argv=None) -> int:
 
         from ScopeFoundry.tools.features.installer import (
             create_project,
-            detect_conda_environment,
         )
-
-        conda_import = options.conda_import
-        if conda_import == "skip" and detect_conda_environment() is not None:
-            answer = input(
-                "Import dependencies from the active Conda environment? [y/N]: "
-            ).strip().lower()
-            conda_import = "import" if answer in {"y", "yes"} else "skip"
 
         try:
             result = create_project(
                 project_folder=options.project_folder,
                 app_name=app_name,
                 python=options.python or "3.14",
-                conda_import=conda_import,
             )
         except (OSError, RuntimeError, subprocess.SubprocessError) as err:
             print(f"Project creation failed: {err}", file=sys.stderr)
@@ -155,6 +175,12 @@ def main(argv=None) -> int:
 
         for warning in result.warnings:
             print(f"WARNING: {warning}")
+        for item in result.imported:
+            print(f"Conda dependency imported: {item}")
+        for item in result.skipped:
+            print(f"Conda dependency skipped: {item}")
+        for item in result.conflicts:
+            print(f"Conda dependency conflict: {item}")
         print(f"Created Project Folder: {result.project_folder}")
         print(f"Created Application: {app_name}")
         return 0
@@ -185,6 +211,7 @@ def main(argv=None) -> int:
 
     elif cmd in ("update-project", "update_project"):
         parser = build_project_parser("python -m ScopeFoundry update-project")
+        parser.add_argument("--conda-import", choices=("import", "skip"), default="skip")
         options = parser.parse_args(tail)
 
         from ScopeFoundry.tools.features.installer import (
@@ -195,9 +222,9 @@ def main(argv=None) -> int:
         conda_import = options.conda_import
         project_folder = options.project_folder.expanduser().resolve()
         manifest = project_folder / "pyproject.toml"
+        conflict_decisions = {}
         if (
-            not manifest.is_file()
-            and conda_import == "skip"
+            conda_import == "skip"
             and detect_conda_environment() is not None
         ):
             answer = input(
@@ -214,12 +241,15 @@ def main(argv=None) -> int:
                     file=sys.stderr,
                 )
                 return 2
+        if conda_import == "import" and detect_conda_environment() is not None:
+            conflict_decisions = prompt_conda_conflicts(project_folder)
 
         try:
             result = update_project(
                 project_folder=project_folder,
                 python=options.python,
                 conda_import=conda_import,
+                conflict_decisions=conflict_decisions,
             )
         except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as err:
             print(f"Project update failed: {err}", file=sys.stderr)
@@ -227,6 +257,12 @@ def main(argv=None) -> int:
 
         for warning in result.warnings:
             print(f"WARNING: {warning}")
+        for item in result.imported:
+            print(f"Conda dependency imported: {item}")
+        for item in result.skipped:
+            print(f"Conda dependency skipped: {item}")
+        for item in result.conflicts:
+            print(f"Conda dependency conflict: {item}")
         print(f"Updated Project Folder: {result.project_folder}")
         return 0
 
@@ -267,7 +303,10 @@ def main(argv=None) -> int:
         project_folder = (
             options.project_folder if options.project_folder is not None else Path.cwd()
         )
-        start_app(project_folder=project_folder)
+        if options.page:
+            start_app(page=options.page, project_folder=project_folder)
+        else:
+            start_app(project_folder=project_folder)
         return 0
     elif cmd in ("update_skills", "update-skills"):
         from ScopeFoundry.base_app.skill_sync import sync_shipped_skills

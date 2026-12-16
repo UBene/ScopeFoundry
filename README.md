@@ -4,10 +4,10 @@ A Python platform for controlling custom laboratory experiments.
 
 <http://www.scopefoundry.org>
 
-## Requirements
+## Python Requirements
 
 * Currently tested with Python 3.10, 3.13, and 3.14.
-* Python 3.15 is known to be incompatible as of December 15, 2026.
+* Python 3.14 is recommended for new projects.
 
 _Optional:_
 
@@ -41,7 +41,9 @@ code editing and AI-assisted development extensions.
 ### Installer equivalent
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if it is
-not already available, then run the public ScopeFoundry project commands:
+not already available, then run one of the public ScopeFoundry project commands:
+
+To create a new Project Folder
 
 ```sh
 uv run --with ScopeFoundry python -m ScopeFoundry create-project \
@@ -120,15 +122,7 @@ uv run python -m ScopeFoundry create-project --project-folder your_project_folde
 
 [More details](https://scopefoundry.org/docs/1_getting-started/)
 
-## Analyze h5 with Jupyter
 
-With ScopeFoundry installed, you can navigate to your folder with h5 files and:
-
-```sh
-python -m ScopeFoundry ipynb
-```
-
-`analyze_with_ipynb` will generate convenience functions to load data with Python. For details [see here](https://scopefoundry.org/docs/30_tips-and-tricks/analyze-with-ipynb/).
 
 ## Recommended Folder Structure
 
@@ -199,6 +193,16 @@ Edward S. Barnard <esbarnard@lbl.gov>
 * Peter Ercius
 * Mark Hager
 
+
+## Analyze h5 with Jupyter
+
+With ScopeFoundry installed, you can navigate to your folder with h5 files and:
+
+```sh
+python -m ScopeFoundry ipynb
+```
+
+`analyze_with_ipynb` will generate convenience functions to load data with Python. For details [see here](https://scopefoundry.org/docs/30_tips-and-tricks/analyze-with-ipynb/).
 
 ## Documentation
 

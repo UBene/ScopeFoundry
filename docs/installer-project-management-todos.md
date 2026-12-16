@@ -27,7 +27,6 @@ Complete every unchecked item before releasing 2.5.0.
 
 - [ ] Make 3.14 the default for new projects.
 - [ ] Display a compatibility warning for Python 3.12 and below.
-- [ ] Do not offer Python 3.15; display the known-incompatibility message.
 - [ ] Preserve `.python-version` and `requires-python` on updates.
 - [ ] Reject unsupported or conflicting Python constraints with an actionable
   error.

@@ -10,12 +10,12 @@ ICONS_PATH = ROOT / "base_app/icons"
 class IPynbPage(Page):
     def setup(self):
         self.name = "ipynb"
+        ipynb_folder = Path.cwd()
 
         self.settings.new_file(
             "ipynb_folder",
-            initial=str(self.app.settings["project folder"]),
+            initial=str(ipynb_folder),
             is_dir=True,
-            relative_to=Path(self.app.settings["project folder"]).expanduser().resolve(),
         )
         self.settings.New(
             "ipynb_option",

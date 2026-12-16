@@ -15,6 +15,9 @@ A workflow that creates or selects a **Project Folder**, prepares `uv` and a sel
 **Project Management**
 Operations that create, update, reconcile, or open a **Project Folder** and its associated Application environment. It is performed by ScopeFoundry Tools or explicit ScopeFoundry project commands.
 
+**Tools Mode**
+A top-level scope of ScopeFoundry Tools: Create Project, Open Project, or IPYNB.
+
 **Reconciliation**
 Bringing a **Project Folder**’s managed ScopeFoundry state into agreement with the framework without replacing unrelated project content.
 

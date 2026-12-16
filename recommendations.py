@@ -697,8 +697,8 @@ def _check_scopefoundry_update(
         actions=(
             RecommendationAction(
                 "update-scopefoundry",
-                "Update ScopeFoundry",
-                "Run uv sync --upgrade-package ScopeFoundry.",
+                "Open ScopeFoundry update tools",
+                "Open the update-project page in ScopeFoundry Tools.",
             ),
         ),
         reason=f"Latest release {latest} is newer than installed release {installed}.",
@@ -894,6 +894,75 @@ def _git_guidance(context: RecommendationContext, parameters: dict) -> bool:
     return shutil.which("git") is None
 
 
+def _check_anaconda_to_uv_porting(
+    context: RecommendationContext,
+) -> Optional[Recommendation]:
+    project_folder = context.project_folder
+    if project_folder is None:
+        return None
+    marker = project_folder / ".scopefoundry" / "tools.ini"
+    if not marker.is_file():
+        return None
+    return Recommendation(
+        id="anaconda-to-uv-porting",
+        title="Anaconda to uv Porting",
+        message=(
+            "This Project Folder can be prepared for uv by selecting a Conda "
+            "environment and extracting migration files."
+        ),
+        severity="blue",
+        scope="project",
+        blocked_features=(),
+        blocked_operations=(),
+        actions=(
+            RecommendationAction(
+                "open-anaconda-to-uv-porting",
+                "Open porting flow",
+            ),
+            RecommendationAction(
+                "dismiss",
+                "Dismiss",
+                "Hide this recommendation for the Project Folder.",
+            ),
+        ),
+        reason="The Project Folder is valid and is available for Anaconda to uv porting.",
+    )
+
+
+def _open_anaconda_to_uv_porting(
+    context: RecommendationContext,
+    parameters: dict,
+) -> bool:
+    project_folder = context.project_folder
+    if project_folder is None:
+        return False
+    subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "ScopeFoundry",
+            "tools",
+            "--project-folder",
+            str(project_folder),
+            "--page",
+            "update project",
+        ],
+        cwd=str(project_folder),
+    )
+    return True
+
+
+def register_tools_porting_recommendation(engine: RecommendationEngine) -> None:
+    engine.register_check(
+        "anaconda-to-uv-porting",
+        _check_anaconda_to_uv_porting,
+    )
+    engine.register_action(
+        "open-anaconda-to-uv-porting",
+        _open_anaconda_to_uv_porting,
+    )
+
+
 def _update_scopefoundry(
     context: RecommendationContext,
     parameters: dict,
@@ -906,7 +975,17 @@ def _update_scopefoundry(
     manifest = project_folder / "pyproject.toml"
     if not manifest.is_file():
         return False
-    from ScopeFoundry.tools.features.installer import upgrade_scopefoundry
-
-    upgrade_scopefoundry(project_folder)
+    subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "ScopeFoundry",
+            "tools",
+            "--project-folder",
+            str(project_folder),
+            "--page",
+            "update project",
+        ],
+        cwd=str(project_folder),
+    )
     return True
