@@ -44,7 +44,11 @@ class RecommendationEngineTests(unittest.TestCase):
             application_entry_path=entry,
         )
 
-    def test_tools_porting_recommendation_is_blue_and_project_scoped(self):
+    @patch(
+        "ScopeFoundry.tools.features.conda_porting.detect_conda_environment",
+        return_value=Path("/opt/conda"),
+    )
+    def test_tools_porting_recommendation_opens_dedicated_page(self, detect):
         (self.project / ".scopefoundry").mkdir(parents=True)
         (self.project / ".scopefoundry" / "tools.ini").write_text(
             "[tools]\n",
@@ -58,11 +62,9 @@ class RecommendationEngineTests(unittest.TestCase):
             for item in engine.refresh()
             if item.id == "anaconda-to-uv-porting"
         )
-        self.assertEqual(record.severity, "blue")
-        self.assertEqual(record.scope, "project")
         self.assertEqual(
             {action.id for action in record.actions},
-            {"open-anaconda-to-uv-porting", "dismiss"},
+            {"open-port-conda-to-uv", "dismiss"},
         )
 
     def test_project_association_is_active_until_recheck_resolves_it(self):

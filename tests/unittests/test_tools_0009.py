@@ -27,6 +27,7 @@ from ScopeFoundry.tools.pages.new_hardware import NewHardware
 from ScopeFoundry.tools.pages.new_measurement import NewMeasurement
 from ScopeFoundry.tools.pages.publish_hw import PublishHW
 from ScopeFoundry.tools.pages.recommendations import RecommendationsPage
+from ScopeFoundry.tools.pages.port_conda import PortCondaToUv
 from ScopeFoundry.tools.pages.publish_on_gh import PublishOnGH
 from ScopeFoundry.tools.pages.ipynb import IPynbPage
 from ScopeFoundry.tools.pages.create_project import CreateProject
@@ -290,6 +291,50 @@ class Tools0009Tests(unittest.TestCase):
         self.assertEqual(context.implementation_path, implementation.resolve())
         self.assertEqual(context.application_entry_path, entry.resolve())
         self.assertEqual(context.application_name, "demo_app")
+
+    def test_recommendations_is_first_open_project_tab(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(RecommendationsPage(app))
+        app.add_page(NewApp(app))
+
+        self.project_folder.mkdir(parents=True)
+        (self.project_folder / "pyproject.toml").write_text(
+            "[project]\nname = \"demo-project\"\n",
+            encoding="utf-8",
+        )
+        marker = self.project_folder / ".scopefoundry" / "tools.ini"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("", encoding="utf-8")
+        app.apply_mode("Open Project")
+
+        self.assertEqual(app.tab_widget.tabText(0), "recommendations")
+
+    def test_open_project_includes_porting_tab(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        self.project_folder.mkdir(parents=True)
+        (self.project_folder / "pyproject.toml").write_text(
+            "[project]\nname = \"demo-project\"\n",
+            encoding="utf-8",
+        )
+        marker = self.project_folder / ".scopefoundry" / "tools.ini"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("", encoding="utf-8")
+        app.add_page(PortCondaToUv(app))
+        app.apply_mode("Open Project")
+
+        tab_names = [
+            app.tab_widget.tabText(index)
+            for index in range(app.tab_widget.count())
+        ]
+        self.assertIn("port Conda to uv", tab_names)
 
     def test_open_project_includes_recommendations_tab(self):
         application = QtWidgets.QApplication.instance()

@@ -1,7 +1,7 @@
 import subprocess
 from pathlib import Path
 
-from ScopeFoundry.tools.features.installer import create_project
+from ScopeFoundry.tools.features.project_management import create_project
 from ScopeFoundry.tools.features.new_app import run_app_detached
 from ScopeFoundry.tools.page import Page
 

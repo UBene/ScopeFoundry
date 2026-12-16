@@ -20,10 +20,11 @@ from ScopeFoundry.tools.pages.ipynb import IPynbPage
 from ScopeFoundry.tools.pages.update_project import UpdateProject
 from ScopeFoundry.tools.pages.create_project import CreateProject
 from ScopeFoundry.tools.pages.recommendations import RecommendationsPage
+from ScopeFoundry.tools.pages.port_conda import PortCondaToUv
 from ScopeFoundry.recommendations import (
     RecommendationEngine,
-    register_tools_porting_recommendation,
 )
+from ScopeFoundry.recommendations import register_tools_porting_recommendation
 
 ROOT = Path(__file__).parent.parent
 ICONS_PATH = ROOT / "base_app/icons"
@@ -269,12 +270,13 @@ class ToolsApp(QtWidgets.QMainWindow):
             status += f" | Application: {application_name}"
         self.statusBar().showMessage(status)
         for page_name in (
+            "recommendations",
             "new app",
             "new hardware",
             "new measurement",
             "publish HW on GitHub",
             "update project",
-            "recommendations",
+            "port Conda to uv",
         ):
             if page_name in self.pages:
                 self.tab_widget.addTab(
@@ -477,6 +479,7 @@ def start_app(page=START_PAGE, project_folder=None) -> None:
     window.add_page(NewMeasurement(window))
     window.add_page(PublishHW(window))
     window.add_page(UpdateProject(window))
+    window.add_page(PortCondaToUv(window))
     window.add_page(CreateProject(window))
     window.add_page(IPynbPage(window))
     window.add_page(RecommendationsPage(window))

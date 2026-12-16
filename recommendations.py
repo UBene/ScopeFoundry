@@ -903,20 +903,20 @@ def _check_anaconda_to_uv_porting(
     marker = project_folder / ".scopefoundry" / "tools.ini"
     if not marker.is_file():
         return None
+    from ScopeFoundry.tools.features.conda_porting import detect_conda_environment
+    if detect_conda_environment() is None:
+        return None
     return Recommendation(
         id="anaconda-to-uv-porting",
         title="Anaconda to uv Porting",
-        message=(
-            "This Project Folder can be prepared for uv by selecting a Conda "
-            "environment and extracting migration files."
-        ),
+        message="A Conda environment is available. Open the dedicated porting workflow.",
         severity="blue",
         scope="project",
         blocked_features=(),
         blocked_operations=(),
         actions=(
             RecommendationAction(
-                "open-anaconda-to-uv-porting",
+                "open-port-conda-to-uv",
                 "Open porting flow",
             ),
             RecommendationAction(
@@ -925,11 +925,11 @@ def _check_anaconda_to_uv_porting(
                 "Hide this recommendation for the Project Folder.",
             ),
         ),
-        reason="The Project Folder is valid and is available for Anaconda to uv porting.",
+        reason="An active Conda environment can be ported to uv separately.",
     )
 
 
-def _open_anaconda_to_uv_porting(
+def _open_port_conda_to_uv(
     context: RecommendationContext,
     parameters: dict,
 ) -> bool:
@@ -945,7 +945,7 @@ def _open_anaconda_to_uv_porting(
             "--project-folder",
             str(project_folder),
             "--page",
-            "update project",
+            "port Conda to uv",
         ],
         cwd=str(project_folder),
     )
@@ -958,9 +958,10 @@ def register_tools_porting_recommendation(engine: RecommendationEngine) -> None:
         _check_anaconda_to_uv_porting,
     )
     engine.register_action(
-        "open-anaconda-to-uv-porting",
-        _open_anaconda_to_uv_porting,
+        "open-port-conda-to-uv",
+        _open_port_conda_to_uv,
     )
+
 
 
 def _update_scopefoundry(

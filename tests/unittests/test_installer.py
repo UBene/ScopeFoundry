@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from ScopeFoundry.tools.features import installer
+from ScopeFoundry.tools.features import conda_porting, project_management
 
 
 class TestInstaller(unittest.TestCase):
@@ -18,11 +18,11 @@ class TestInstaller(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    @patch("ScopeFoundry.tools.features.installer._run")
+    @patch("ScopeFoundry.tools.features.project_management._run")
     def test_init_uv_pins_and_creates_selected_python_environment(self, run):
         self.project_folder.mkdir()
 
-        git_initialized = installer._init_uv(self.project_folder, "3.14")
+        git_initialized = project_management._init_uv(self.project_folder, "3.14")
 
         self.assertTrue((self.project_folder / ".python-version").is_file())
         self.assertEqual(
@@ -37,8 +37,8 @@ class TestInstaller(unittest.TestCase):
             run.call_args_list,
         )
 
-    @patch("ScopeFoundry.tools.features.installer.shutil.which", return_value="/conda")
-    @patch("ScopeFoundry.tools.features.installer.subprocess.run")
+    @patch("ScopeFoundry.tools.features.conda_porting.shutil.which", return_value="/conda")
+    @patch("ScopeFoundry.tools.features.conda_porting.subprocess.run")
     def test_list_conda_environments_uses_conda_json(self, run, which):
         run.return_value = subprocess.CompletedProcess(
             args=[],
@@ -47,7 +47,7 @@ class TestInstaller(unittest.TestCase):
             stderr="",
         )
 
-        environments = installer.list_conda_environments()
+        environments = conda_porting.list_conda_environments()
 
         self.assertEqual(
             environments,
@@ -58,8 +58,8 @@ class TestInstaller(unittest.TestCase):
         self.assertIn("list", run.call_args.args[0])
         self.assertIn("--json", run.call_args.args[0])
 
-    @patch("ScopeFoundry.tools.features.installer.shutil.which", return_value="/conda")
-    @patch("ScopeFoundry.tools.features.installer.subprocess.run")
+    @patch("ScopeFoundry.tools.features.conda_porting.shutil.which", return_value="/conda")
+    @patch("ScopeFoundry.tools.features.conda_porting.subprocess.run")
     def test_extract_conda_environment_writes_migration_files(self, run, which):
         self.project_folder.mkdir()
         run.side_effect = [
@@ -77,7 +77,7 @@ class TestInstaller(unittest.TestCase):
             ),
         ]
 
-        snapshot = installer.extract_conda_environment(
+        snapshot = conda_porting.extract_conda_environment(
             self.project_folder,
             "/opt/conda/envs/demo",
         )
@@ -90,9 +90,9 @@ class TestInstaller(unittest.TestCase):
             (snapshot / "requirements.txt").read_text(encoding="utf-8"),
         )
 
-    @patch("ScopeFoundry.tools.features.installer._run")
-    @patch("ScopeFoundry.tools.features.installer.uv_available", return_value=True)
-    @patch("ScopeFoundry.tools.features.installer._init_uv", return_value=True)
+    @patch("ScopeFoundry.tools.features.project_management._run")
+    @patch("ScopeFoundry.tools.features.project_management.uv_available", return_value=True)
+    @patch("ScopeFoundry.tools.features.project_management._init_uv", return_value=True)
     @patch("ScopeFoundry.tools.features.project.init_project_folder")
     def test_create_project_initializes_environment_and_reconciles(
         self,
@@ -103,7 +103,7 @@ class TestInstaller(unittest.TestCase):
     ):
         init_project_folder.return_value = {"skill_sync_result": None}
 
-        result = installer.create_project(
+        result = project_management.create_project(
             self.project_folder,
             app_name="fancy_app",
             python="3.14",
@@ -123,9 +123,9 @@ class TestInstaller(unittest.TestCase):
             run.call_args_list,
         )
 
-    @patch("ScopeFoundry.tools.features.installer._run")
-    @patch("ScopeFoundry.tools.features.installer.uv_available", return_value=True)
-    @patch("ScopeFoundry.tools.features.installer._init_uv", return_value=True)
+    @patch("ScopeFoundry.tools.features.project_management._run")
+    @patch("ScopeFoundry.tools.features.project_management.uv_available", return_value=True)
+    @patch("ScopeFoundry.tools.features.project_management._init_uv", return_value=True)
     @patch(
         "ScopeFoundry.tools.features.project.sync_shipped_skills",
         return_value=None,
@@ -137,7 +137,7 @@ class TestInstaller(unittest.TestCase):
         uv_available,
         run,
     ):
-        result = installer.create_project(
+        result = project_management.create_project(
             self.project_folder,
             app_name="widget_app",
             python="3.14",
@@ -151,8 +151,8 @@ class TestInstaller(unittest.TestCase):
         self.assertTrue(config_file.is_file())
         self.assertEqual(result.project_folder, self.project_folder.resolve())
 
-    @patch("ScopeFoundry.tools.features.installer._run")
-    @patch("ScopeFoundry.tools.features.installer.uv_available", return_value=True)
+    @patch("ScopeFoundry.tools.features.project_management._run")
+    @patch("ScopeFoundry.tools.features.project_management.uv_available", return_value=True)
     @patch("ScopeFoundry.tools.features.project.init_project_folder")
     def test_update_missing_manifest_initializes_uv(
         self,
@@ -164,10 +164,10 @@ class TestInstaller(unittest.TestCase):
         init_project_folder.return_value = {"skill_sync_result": None}
 
         with patch(
-            "ScopeFoundry.tools.features.installer._init_uv",
+            "ScopeFoundry.tools.features.project_management._init_uv",
             return_value=False,
         ) as init_uv:
-            result = installer.update_project(
+            result = project_management.update_project(
                 self.project_folder,
                 python="3.13",
             )
@@ -175,8 +175,8 @@ class TestInstaller(unittest.TestCase):
         init_uv.assert_called_once_with(self.project_folder.resolve(), "3.13")
         self.assertTrue(result.manifest_created)
 
-    @patch("ScopeFoundry.tools.features.installer._run")
-    @patch("ScopeFoundry.tools.features.installer.uv_available", return_value=True)
+    @patch("ScopeFoundry.tools.features.project_management._run")
+    @patch("ScopeFoundry.tools.features.project_management.uv_available", return_value=True)
     @patch("ScopeFoundry.tools.features.project.init_project_folder")
     def test_update_existing_manifest_preserves_python_and_replaces_dependency(
         self,
@@ -191,7 +191,7 @@ class TestInstaller(unittest.TestCase):
         )
         init_project_folder.return_value = {"skill_sync_result": None}
 
-        result = installer.update_project(self.project_folder)
+        result = project_management.update_project(self.project_folder)
 
         self.assertFalse(result.manifest_created)
         self.assertFalse((self.project_folder / ".python-version").exists())
@@ -199,8 +199,8 @@ class TestInstaller(unittest.TestCase):
         self.assertIn(["uv", "remove", "ScopeFoundry"], commands)
         self.assertIn(["uv", "add", "ScopeFoundry"], commands)
 
-    @patch("ScopeFoundry.tools.features.installer._run")
-    @patch("ScopeFoundry.tools.features.installer.uv_available", return_value=True)
+    @patch("ScopeFoundry.tools.features.project_management._run")
+    @patch("ScopeFoundry.tools.features.project_management.uv_available", return_value=True)
     @patch("ScopeFoundry.tools.features.project.init_project_folder")
     def test_upgrade_scopefoundry_runs_uv_sync_upgrade(
         self,
@@ -215,7 +215,7 @@ class TestInstaller(unittest.TestCase):
         )
         init_project_folder.return_value = {"skill_sync_result": None}
 
-        result = installer.upgrade_scopefoundry(self.project_folder)
+        result = project_management.upgrade_scopefoundry(self.project_folder)
 
         run.assert_called_once_with(
             ["uv", "sync", "--upgrade-package", "ScopeFoundry"],
@@ -232,10 +232,10 @@ class TestInstaller(unittest.TestCase):
             '[project]\ndependencies = ["scopefoundry>=3.0"]\n',
             encoding="utf-8",
         )
-        self.assertTrue(installer._has_scopefoundry_requirement(self.project_folder))
+        self.assertTrue(project_management._has_scopefoundry_requirement(self.project_folder))
 
     def test_python_policy_warns_for_python_3_12_and_below(self):
-        warnings = installer.validate_python_policy("3.12")
+        warnings = project_management.validate_python_policy("3.12")
         self.assertTrue(warnings)
         self.assertIn("3.12", warnings[0])
 
@@ -251,18 +251,18 @@ class TestInstaller(unittest.TestCase):
         )
 
         with patch(
-            "ScopeFoundry.tools.features.installer.uv_available",
+            "ScopeFoundry.tools.features.project_management.uv_available",
             return_value=True,
         ):
             with self.assertRaisesRegex(ValueError, "conflicts"):
-                installer.update_project(
+                project_management.update_project(
                     self.project_folder,
                     python="3.14",
                 )
 
-    @patch("ScopeFoundry.tools.features.installer.uv_available", return_value=True)
-    @patch("ScopeFoundry.tools.features.installer.shutil.which", return_value=None)
-    @patch("ScopeFoundry.tools.features.installer._run")
+    @patch("ScopeFoundry.tools.features.project_management.uv_available", return_value=True)
+    @patch("ScopeFoundry.tools.features.conda_porting.shutil.which", return_value=None)
+    @patch("ScopeFoundry.tools.features.project_management._run")
     @patch("ScopeFoundry.tools.features.project.init_project_folder")
     def test_update_creates_advisory_manifest_snapshot(
         self,
@@ -281,7 +281,7 @@ class TestInstaller(unittest.TestCase):
         requirements.write_text("numpy\n", encoding="utf-8")
         init_project_folder.return_value = {"skill_sync_result": None}
 
-        result = installer.update_project(self.project_folder)
+        result = project_management.update_project(self.project_folder)
 
         snapshot_warnings = [
             warning for warning in result.warnings
@@ -300,7 +300,7 @@ class TestInstaller(unittest.TestCase):
             encoding="utf-8",
         )
 
-        imported, skipped, conflicts = installer.plan_conda_import(
+        imported, skipped, conflicts = conda_porting.plan_conda_import(
             self.project_folder,
             ["numpy==2.0", "h5py==3.10"],
         )
@@ -317,14 +317,14 @@ class TestInstaller(unittest.TestCase):
             encoding="utf-8",
         )
 
-        imported, skipped, conflicts = installer.plan_conda_import(
+        imported, skipped, conflicts = conda_porting.plan_conda_import(
             self.project_folder,
             ["numpy==2.0"],
             {"numpy": "replace"},
         )
 
         self.assertEqual(imported, ["numpy==2.0"])
-        installer.replace_manifest_dependency(
+        conda_porting.replace_manifest_dependency(
             self.project_folder,
             imported,
         )
@@ -336,14 +336,14 @@ class TestInstaller(unittest.TestCase):
 
     def test_detect_conda_environment_requires_conda_prefix(self):
         with patch.dict(os.environ, {}, clear=True):
-            self.assertIsNone(installer.detect_conda_environment())
+            self.assertIsNone(conda_porting.detect_conda_environment())
         with patch.dict(
             os.environ,
             {"CONDA_PREFIX": str(self.project_folder)},
             clear=True,
         ):
             self.assertEqual(
-                installer.detect_conda_environment(),
+                conda_porting.detect_conda_environment(),
                 self.project_folder.resolve(),
             )
 
@@ -442,7 +442,7 @@ class TestInstaller(unittest.TestCase):
         ) as create_project, patch(
             "ScopeFoundry.tools.pages.create_project.run_app_detached",
         ) as run_app_detached:
-            create_project.return_value = installer.InstallerResult(
+            create_project.return_value = project_management.InstallerResult(
                 project_folder=self.project_folder,
                 python="3.14",
                 created=True,
@@ -464,7 +464,7 @@ class TestInstaller(unittest.TestCase):
         self.assertIn("cd ", run_command)
         self.assertIn("Application started (PID 4242)", page.settings["status"])
 
-    def test_update_tools_page_hides_conda_controls_without_conda(self):
+    def test_update_tools_page_has_no_porting_controls(self):
         from ScopeFoundry import LQCollection
         from ScopeFoundry.tools.pages.update_project import UpdateProject
 
@@ -476,37 +476,13 @@ class TestInstaller(unittest.TestCase):
             str,
             initial=str(self.project_folder),
         )
-        with patch(
-            "ScopeFoundry.tools.pages.update_project.detect_conda_environment",
-            return_value=None,
-        ):
-            page = UpdateProject(DummyApp())
-            page.setup()
+        page = UpdateProject(DummyApp())
+        page.setup()
 
         self.assertNotIn("conda import", page.settings.as_dict())
         self.assertNotIn("replace conflicts", page.settings.as_dict())
-
-    def test_update_tools_page_shows_conda_controls_with_conda(self):
-        from ScopeFoundry import LQCollection
-        from ScopeFoundry.tools.pages.update_project import UpdateProject
-
-        class DummyApp:
-            settings = LQCollection()
-
-        DummyApp.settings.New(
-            "project folder",
-            str,
-            initial=str(self.project_folder),
-        )
-        with patch(
-            "ScopeFoundry.tools.pages.update_project.detect_conda_environment",
-            return_value=self.project_folder,
-        ):
-            page = UpdateProject(DummyApp())
-            page.setup()
-
-        self.assertIn("conda import", page.settings.as_dict())
-        self.assertIn("replace conflicts", page.settings.as_dict())
+        self.assertNotIn("conda environment", page.settings.as_dict())
+        self.assertNotIn("migration snapshot", page.settings.as_dict())
 
     def test_platform_wrappers_do_not_mutate_uv_project_state(self):
         repository = Path(__file__).resolve().parents[2]

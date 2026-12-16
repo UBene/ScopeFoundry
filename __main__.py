@@ -79,7 +79,7 @@ def build_create_project_parser():
 
 
 def prompt_conda_conflicts(project_folder):
-    from ScopeFoundry.tools.features.installer import (
+    from ScopeFoundry.tools.features.conda_porting import (
         export_conda_dependencies,
         get_manifest_dependencies,
         plan_conda_import,
@@ -149,7 +149,7 @@ def main(argv=None) -> int:
             else options.app_name_positional
         )
 
-        from ScopeFoundry.tools.features.installer import (
+        from ScopeFoundry.tools.features.project_management import (
             create_project,
         )
 
@@ -196,7 +196,7 @@ def main(argv=None) -> int:
             default=Path.cwd(),
         )
         options = parser.parse_args(tail)
-        from ScopeFoundry.tools.features.installer import upgrade_scopefoundry
+        from ScopeFoundry.tools.features.project_management import upgrade_scopefoundry
 
         try:
             result = upgrade_scopefoundry(options.project_folder)
@@ -209,15 +209,54 @@ def main(argv=None) -> int:
         print(f"Updated ScopeFoundry in: {result['project_folder']}")
         return 0
 
+    elif cmd in ("port-conda", "port_conda", "port-conda-to-uv"):
+        parser = argparse.ArgumentParser(
+            prog="python -m ScopeFoundry port-conda",
+        )
+        parser.add_argument(
+            "--project-folder",
+            "--project_folder",
+            type=Path,
+            default=Path.cwd(),
+        )
+        parser.add_argument(
+            "--replace-conflicts",
+            default="",
+        )
+        options = parser.parse_args(tail)
+        from ScopeFoundry.tools.features.conda_porting import port_project
+
+        conflict_decisions = {
+            name.strip().lower(): "replace"
+            for name in options.replace_conflicts.split(",")
+            if name.strip()
+        }
+        try:
+            result = port_project(
+                options.project_folder.expanduser().resolve(),
+                conflict_decisions=conflict_decisions,
+            )
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as err:
+            print(f"Conda porting failed: {err}", file=sys.stderr)
+            return 1
+        for warning in result.warnings:
+            print(f"WARNING: {warning}")
+        for item in result.imported:
+            print(f"Conda dependency imported: {item}")
+        for item in result.skipped:
+            print(f"Conda dependency skipped: {item}")
+        for item in result.conflicts:
+            print(f"Conda dependency conflict: {item}")
+        print(f"Ported Conda dependencies in: {result.project_folder}")
+        return 0
+
     elif cmd in ("update-project", "update_project"):
         parser = build_project_parser("python -m ScopeFoundry update-project")
         parser.add_argument("--conda-import", choices=("import", "skip"), default="skip")
         options = parser.parse_args(tail)
 
-        from ScopeFoundry.tools.features.installer import (
-            detect_conda_environment,
-            update_project,
-        )
+        from ScopeFoundry.tools.features.conda_porting import detect_conda_environment
+        from ScopeFoundry.tools.features.project_management import update_project
 
         conda_import = options.conda_import
         project_folder = options.project_folder.expanduser().resolve()
@@ -245,12 +284,21 @@ def main(argv=None) -> int:
             conflict_decisions = prompt_conda_conflicts(project_folder)
 
         try:
-            result = update_project(
-                project_folder=project_folder,
-                python=options.python,
-                conda_import=conda_import,
-                conflict_decisions=conflict_decisions,
-            )
+            if conda_import == "import":
+                from ScopeFoundry.tools.features.conda_porting import (
+                    export_conda_dependencies,
+                    port_project,
+                )
+                result = port_project(
+                    project_folder,
+                    exported_requirements=export_conda_dependencies(),
+                    conflict_decisions=conflict_decisions,
+                )
+            else:
+                result = update_project(
+                    project_folder=project_folder,
+                    python=options.python,
+                )
         except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as err:
             print(f"Project update failed: {err}", file=sys.stderr)
             return 1
