@@ -24,5 +24,5 @@ Source: "staging\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs creat
 
 [Run]
 Filename: "{app}\ScopeFoundry\uv_installers\install_windows.bat"; \
-  Description: "Launch the ScopeFoundry create or update Project workflow"; \
+  Description: "Install uv prerequisites and launch ScopeFoundry Tools"; \
   Flags: postinstall shellexec skipifsilent
