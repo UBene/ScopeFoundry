@@ -2,51 +2,82 @@
 
 This file records implementation work deferred by the accepted installer and
 Project Management responsibility boundary. It is not a description of current behavior.
+Use [2.5.0 installer field tests](2.5.0-installer-field-tests.md) for mutable
+platform results and findings.
 
-## Responsibility-boundary follow-up
+## 2.5.0 release checklist
 
-- [ ] Confirm and document staged-package versus latest-package behavior for
-  `uv run --with ScopeFoundry`.
-- [ ] Decide whether the installer should launch ScopeFoundry Tools UI or only
-  explicit `create-project`/`update-project` commands.
-- [ ] Add installer smoke tests for create and update handoff.
-- [ ] 
+Complete every unchecked item before releasing 2.5.0.
 
-## Project workflow
+### Installer and workflow
 
-- [ ] Complete the Create Project Tools UI workflow.
-- [ ] Make create ordering explicit: uv setup, project reconciliation,
-  Application prompt/creation, then Skill synchronization.
-- [ ] Add a Tools UI update/Conda migration choice.
-- [ ] Implement consistent Conda choices: automatic import, manual export
-  fallback, or explicit continue without import.
-- [ ] Validate existing `.python-version` and `requires-python` constraints
-  before update synchronization.
-- [ ] Define handling for unsupported or incompatible Python constraints.
+- [ ] Finish the thin Windows Inno Setup installer.
+- [ ] Prepare uv and Python prerequisites without performing Project
+  Management mutations in the installer.
+- [ ] Hand create operations to `create-project`.
+- [ ] Hand update operations to `update-project`.
+- [ ] Use exact ScopeFoundry 2.5.0 package selection for installer-created projects.
+- [ ] Keep later package upgrades explicit through `update-project` or
+  `update-scopefoundry`.
+- [ ] Document the Windows installer prompt and Project Folder handoff.
+- [ ] Keep ScopeFoundry Tools available for interactive follow-up without
+  duplicating its UI inside the installer.
 
-## Status and reporting
+### uv and Python
 
-- [ ] Return one structured workflow result containing package/environment
-  status and reconciliation status.
-- [ ] Separate normal and exceptional Skill synchronization status.
-- [x] Implement application recommendation presentation.
-- [x] Implement the ADR 0010 Git recommendation.
-- [x] Implement the ADR 0010 Application launcher recommendation.
-- [x] Implement the ADR 0010 ScopeFoundry update recommendation and
-  `update-scopefoundry` Tools command.
+- [ ] Make 3.14 the default for new projects.
+- [ ] Display a compatibility warning for Python 3.12 and below.
+- [ ] Do not offer Python 3.15; display the known-incompatibility message.
+- [ ] Preserve `.python-version` and `requires-python` on updates.
+- [ ] Reject unsupported or conflicting Python constraints with an actionable
+  error.
+- [ ] Centralize supported/default Python policy values for the next release.
+- [ ] Preserve unrelated dependencies and project files during uv updates.
 
-## Platform parity
+### Anaconda migration and snapshots
 
-- [ ] Offer VS Code setup consistently on macOS and Windows.
-- [ ] Offer Git setup/recommendation consistently on macOS and Windows.
-- [ ] Replace hard-coded Windows Python selection with the shared installer
-  Python choice.
-- [ ] Add macOS and Windows installer smoke tests.
+- [ ] Offer automatic Conda export/import only with explicit consent.
+- [ ] Offer manual export fallback when automatic import is unavailable.
+- [ ] Offer explicit continue-without-import.
+- [ ] Preserve an existing `pyproject.toml`; add only approved dependencies.
+- [ ] Report skipped or incompatible dependency entries.
+- [ ] Before migration mutation, snapshot the existing manifest and
+  Conda/requirements text under `.scopefoundry`.
+- [ ] Before uv update mutation, create the same advisory snapshot.
+- [ ] Do not describe snapshots as full-project backups.
+- [ ] Keep package-manager and uv failures visible and actionable.
 
-## Documentation
+### Reconciliation and reporting
 
-- [ ] Replace low-level uv upgrade examples in the README with supported
-  ScopeFoundry Tools/create/update entry points.
-- [ ] Document the Windows installer prompt and Project Folder handoff UX.
-- [x] Add ADR 0010 recommendation implementation details after the recommendation
-  system is built.
+- [ ] Make create ordering explicit: uv setup, reconciliation, Application
+  prompt/creation, then Skill synchronization.
+- [ ] Reconcile `.scopefoundry/tools.ini` and project launchers consistently.
+- [ ] Separate normal Skill synchronization from exceptional Skill warnings.
+- [ ] Return package/environment status and reconciliation status without
+  losing warnings.
+- [ ] Keep repeated create/update operations idempotent for unrelated files.
+
+### Focused automated tests
+
+- [ ] Cover create and update handoff command construction.
+- [ ] Cover existing-manifest preservation and explicit dependency import.
+- [ ] Cover Conda import, manual fallback, and continue-without-import choices.
+- [ ] Cover snapshot creation at mutation boundaries.
+- [ ] Cover supported/default/warning Python policy decisions.
+- [ ] Cover unsupported Python constraints and visible workflow failures.
+
+### Windows field gate
+
+- [ ] Complete the Windows 10 Anaconda migration field test.
+- [ ] Complete the Windows 11 uv update/reconciliation field test.
+- [ ] Launch and run one existing measurement on both platforms.
+- [ ] Re-run create/update flows and verify unrelated project files are preserved.
+- [ ] Record every pass, fail, and finding in
+  [2.5.0 installer field tests](2.5.0-installer-field-tests.md).
+
+### Documentation
+
+- [ ] Replace low-level uv upgrade examples with supported ScopeFoundry create,
+  update, and ScopeFoundry update entry points.
+- [ ] Link the new uv-primary/Anaconda-migration ADR from installer documentation.
+- [ ] Keep ADR 0007 as the responsibility-boundary history.
