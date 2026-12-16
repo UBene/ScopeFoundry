@@ -164,7 +164,6 @@ def _init_uv(project_folder: Path, python: str) -> bool:
         project_folder,
     )
     _run(["uv", "venv", "--python", python], project_folder)
-    print(f"Initialized uv in project folder: {project_folder}")
     return git_available
 
 

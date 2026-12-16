@@ -1,9 +1,11 @@
-import json
 import os
 import re
+import subprocess
+import sys
+import time
 from pathlib import Path
 from string import Template
-from typing import Iterable, Tuple
+from typing import Tuple
 
 
 def normalized_project_folder(project_folder: Path, implementation_path: Path) -> str:
@@ -47,14 +49,61 @@ def discover_applications(project_folder: Path) -> Tuple[Path, ...]:
     return tuple(applications)
 
 
+def create_app_launcher(project_folder: Path, app_name: str) -> Path:
+    project_folder = project_folder.expanduser().resolve()
+    implementation_path = project_folder / app_name
+
+    if os.name == "nt" or sys.platform.startswith("win"):
+        launcher = project_folder / ".scopefoundry" / "app.bat"
+        content = (
+            "@echo off\r\n"
+            f'cd /d "{project_folder}"\r\n'
+            f'uv run python "{app_name}/app.py"\r\n'
+        )
+    elif sys.platform == "darwin":
+        launcher = implementation_path / "app.command"
+        content = (
+            "#!/bin/sh\n"
+            f'cd "{project_folder}" || exit 1\n'
+            f'uv run python "{app_name}/app.py"\n'
+        )
+    else:
+        launcher = implementation_path / "app.sh"
+        content = (
+            "#!/bin/sh\n"
+            f'cd "{project_folder}" || exit 1\n'
+            f'uv run python "{app_name}/app.py"\n'
+        )
+
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.write_text(content, encoding="utf-8", newline="")
+    if launcher.suffix != ".bat":
+        launcher.chmod(0o755)
+    return launcher
+
+
+def run_app_detached(project_folder: Path, app_name: str) -> subprocess.Popen:
+    project_folder = project_folder.expanduser().resolve()
+    module_name = app_name.replace("-", "_")
+    process = subprocess.Popen(
+        ["cd", project_folder, "&&", "uv", "run", "python", "-m", f"{module_name}.app"],
+        cwd=str(project_folder),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    time.sleep(0.5)
+    return_code = process.poll()
+    if return_code is not None:
+        raise RuntimeError(f"Application exited immediately with status {return_code}")
+    return process
+
+
 def new_app(
     project_folder=None,
     app_name=None,
 ) -> str:
-
-    print(f"Creating new application in project folder: {project_folder}")
-    print(f"Application name: {app_name}")
-
     project_folder = Path(project_folder or Path.cwd()).expanduser().resolve()
     app_name = validate_app_name(app_name or "fancy_app")
     implementation_path = project_folder / app_name
@@ -102,10 +151,9 @@ def new_app(
         config_template.substitute(**substitutions),
         encoding="utf-8",
     )
+    create_app_launcher(project_folder, app_name)
 
     launch_command = f"uv run python {app_name}/app.py"
-    print(f"Created application '{app_name}' at {implementation_path}")
-    print(f"Test it with:\n\n {launch_command}\n")
     return launch_command
 
 

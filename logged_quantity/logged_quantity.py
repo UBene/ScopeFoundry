@@ -1,6 +1,7 @@
 from pathlib import Path
 import os
 import subprocess
+import shlex
 from collections import deque
 from enum import Enum
 from functools import partial
@@ -98,10 +99,12 @@ class LoggedQuantity(QtCore.QObject):
         is_clipboardable: bool = False,
         default_widget_factory=None,
         set_before_connection: bool = False,  # when loading a profile, this setting is applied before the hardware connection is established.
+        cwd: str = None,
     ):
         QtCore.QObject.__init__(self)
 
         self.name = name
+        self.cwd = str(Path(cwd).expanduser().resolve()) if cwd else None
 
         if dtype in [int, str, float]:
             pass
@@ -1559,12 +1562,23 @@ class LoggedQuantity(QtCore.QObject):
         run_button.clicked.connect(self.run_subprocess_detached)
 
     def run_subprocess_detached(self):
-        subprocess.Popen(
-            self.val.split(),
-            shell=True,
-            # stdin=subprocess.PIPE,
-            # stdout=subprocess.PIPE,
-            # stderr=subprocess.PIPE,
+        command = shlex.split(str(self.val))
+        if not command:
+            return None
+        cwd = self.cwd
+        if len(command) >= 3 and command[0] == "cd" and command[2] == "&&":
+            cwd = str(Path(command[1]).expanduser().resolve())
+            command = command[3:]
+        if not command:
+            return None
+        return subprocess.Popen(
+            command,
+            shell=False,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
         )
 
 

@@ -67,12 +67,6 @@ class ToolsApp(QtWidgets.QMainWindow):
         self.tab_widget = QtWidgets.QTabWidget()
         shell = QtWidgets.QWidget()
         shell_layout = QtWidgets.QVBoxLayout(shell)
-        mode_layout = QtWidgets.QHBoxLayout()
-        mode_layout.addWidget(QtWidgets.QLabel("Mode"))
-        self.mode_widget = self.settings.get_lq("mode").new_default_widget()
-        mode_layout.addWidget(self.mode_widget)
-        mode_layout.addStretch(1)
-        shell_layout.addLayout(mode_layout)
         project_layout = QtWidgets.QHBoxLayout()
         project_layout.addWidget(QtWidgets.QLabel("Project Folder"))
         self.project_folder_widget = self.settings.get_lq(
@@ -93,11 +87,43 @@ class ToolsApp(QtWidgets.QMainWindow):
             project_folder=resolved_project_folder,
         )
         register_tools_porting_recommendation(self.recommendation_engine)
+        self._setup_mode_menu()
+        self.statusBar().showMessage(
+            f"Open Project: {resolved_project_folder}"
+        )
         self.project_valid = False
 
     def _mode_changed(self, value=None) -> None:
         mode = value or self.settings["mode"]
         self.apply_mode(mode)
+
+    def _setup_mode_menu(self) -> None:
+        mode_menu = self.menuBar().addMenu("Mode")
+        action_group = QtWidgets.QActionGroup(self)
+        action_group.setExclusive(True)
+        self.mode_actions = {}
+
+        for mode in ("Create Project", "Open Project", "IPYNB"):
+            action = action_group.addAction(mode)
+            action.setCheckable(True)
+
+            def select_mode(checked=False, selected=mode):
+                if checked:
+                    self.settings["mode"] = selected
+
+            action.triggered.connect(select_mode)
+            mode_menu.addAction(action)
+            self.mode_actions[mode] = action
+
+        self.settings.get_lq("mode").add_listener(
+            lambda: self._sync_mode_menu(self.settings["mode"])
+        )
+        self._sync_mode_menu(self.settings["mode"])
+
+    def _sync_mode_menu(self, mode: str) -> None:
+        action = self.mode_actions.get(mode)
+        if action is not None:
+            action.setChecked(True)
 
     def apply_mode(self, mode: str) -> None:
         mode_aliases = {
@@ -119,6 +145,7 @@ class ToolsApp(QtWidgets.QMainWindow):
 
         if mode == "Create Project":
             self.project_status.setText("")
+            self.statusBar().showMessage("Mode: Create Project")
             if "create project" in self.pages:
                 self.tab_widget.addTab(
                     self.pages["create project"].ui,
@@ -126,23 +153,55 @@ class ToolsApp(QtWidgets.QMainWindow):
                 )
         elif mode == "IPYNB":
             self.project_status.setText("")
+            self.statusBar().showMessage("Mode: IPYNB")
             if "ipynb" in self.pages:
                 self.tab_widget.addTab(self.pages["ipynb"].ui, "ipynb")
         else:
             self._activate_open_project()
 
-    def switch_mode(self, mode: str, project_folder=None) -> None:
+    def switch_mode(
+        self,
+        mode: str,
+        project_folder=None,
+        implementation_path=None,
+        application_entry_path=None,
+        application_name=None,
+    ) -> None:
         if project_folder is not None:
+            resolved_project_folder = Path(project_folder).expanduser().resolve()
             self._selecting_project_folder = True
             try:
-                self.settings["project folder"] = str(project_folder)
+                self.settings["project folder"] = str(resolved_project_folder)
             finally:
                 self._selecting_project_folder = False
             self.settings_path = (
-                Path(project_folder).expanduser().resolve()
+                resolved_project_folder
                 / ".scopefoundry"
                 / "tools.ini"
             )
+            resolved_implementation = (
+                Path(implementation_path).expanduser().resolve()
+                if implementation_path is not None
+                else None
+            )
+            resolved_entry = (
+                Path(application_entry_path).expanduser().resolve()
+                if application_entry_path is not None
+                else None
+            )
+            application_config_path = (
+                resolved_entry.with_suffix(".scopefoundry")
+                if resolved_entry is not None
+                else None
+            )
+            self.recommendation_engine = RecommendationEngine(
+                project_folder=resolved_project_folder,
+                implementation_path=resolved_implementation,
+                application_config_path=application_config_path,
+                application_entry_path=resolved_entry,
+                application_name=application_name,
+            )
+            register_tools_porting_recommendation(self.recommendation_engine)
         self.settings["mode"] = mode
         self.apply_mode(mode)
 
@@ -200,6 +259,15 @@ class ToolsApp(QtWidgets.QMainWindow):
 
         self.project_valid = True
         self.project_status.setText(f"Project: {project_folder}")
+        application_name = getattr(
+            getattr(self.recommendation_engine, "context", None),
+            "application_name",
+            None,
+        )
+        status = f"Open Project: {project_folder}"
+        if application_name:
+            status += f" | Application: {application_name}"
+        self.statusBar().showMessage(status)
         for page_name in (
             "new app",
             "new hardware",
@@ -213,6 +281,10 @@ class ToolsApp(QtWidgets.QMainWindow):
                     self.pages[page_name].ui,
                     page_name,
                 )
+                if page_name == "recommendations":
+                    recommendations_page = self.pages[page_name]
+                    if hasattr(recommendations_page, "refresh"):
+                        recommendations_page.refresh()
         self.load_project_settings()
 
     def set_project_folder(self, project_folder) -> None:
@@ -235,6 +307,9 @@ class ToolsApp(QtWidgets.QMainWindow):
             return
         resolved = Path(value).expanduser().resolve()
         self.settings_path = resolved / ".scopefoundry" / "tools.ini"
+        self.statusBar().showMessage(
+            f"Project Folder: {resolved}",
+        )
         for page in self.pages.values():
             for lq in page.settings.as_dict().values():
                 if (

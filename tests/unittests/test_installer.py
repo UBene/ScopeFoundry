@@ -419,33 +419,36 @@ class TestInstaller(unittest.TestCase):
             str(self.project_folder.resolve()),
         )
 
-    def test_create_tools_page_syncs_app_name_before_creation(self):
-        from qtpy import QtWidgets
+    def test_create_tools_page_switches_to_open_project_after_creation(self):
         from ScopeFoundry import LQCollection
         from ScopeFoundry.tools.pages.create_project import CreateProject
 
-        application = QtWidgets.QApplication.instance()
-        if application is None:
-            application = QtWidgets.QApplication([])
-
         class DummyApp:
             settings = LQCollection()
-            switch_mode = lambda self, *args: None
 
-        page = CreateProject(DummyApp())
+            def __init__(self):
+                self.switch_calls = []
+
+            def switch_mode(self, *args, **kwargs):
+                self.switch_calls.append((args, kwargs))
+
+        dummy_app = DummyApp()
+        page = CreateProject(dummy_app)
         page.setup()
-        page.setup_figure()
-
         page.settings["project folder"] = str(self.project_folder)
-        page.application_name_widget.setText("widget_app")
+        page.settings["application name"] = "widget_app"
         with patch(
             "ScopeFoundry.tools.pages.create_project.create_project",
-        ) as create_project:
+        ) as create_project, patch(
+            "ScopeFoundry.tools.pages.create_project.run_app_detached",
+        ) as run_app_detached:
             create_project.return_value = installer.InstallerResult(
                 project_folder=self.project_folder,
                 python="3.14",
                 created=True,
             )
+            run_app_detached.return_value.pid = 4242
+            run_app_detached.return_value.poll.return_value = None
             page.create_project()
 
         create_project.assert_called_once_with(
@@ -453,6 +456,13 @@ class TestInstaller(unittest.TestCase):
             "widget_app",
             python="3.14",
         )
+        run_command = page.settings["run"]
+        self.assertIn(
+            "uv run python -m widget_app.app",
+            run_command,
+        )
+        self.assertIn("cd ", run_command)
+        self.assertIn("Application started (PID 4242)", page.settings["status"])
 
     def test_update_tools_page_hides_conda_controls_without_conda(self):
         from ScopeFoundry import LQCollection

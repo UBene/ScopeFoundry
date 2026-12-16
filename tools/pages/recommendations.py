@@ -5,7 +5,7 @@ from ScopeFoundry.tools.page import Page
 
 class RecommendationsPage(Page):
     def setup(self):
-        self.name = "Recommendations"
+        self.name = "recommendations"
 
     def _severity_color(self, severity: str) -> str:
         background = self.ui.palette().color(QtGui.QPalette.ColorRole.Window)

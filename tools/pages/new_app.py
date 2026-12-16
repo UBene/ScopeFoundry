@@ -44,3 +44,4 @@ class NewApp(Page):
             return
 
         self.settings["cmd"] = launch_command
+        self.settings.get_lq("cmd").cwd = str(Path(project_folder).expanduser().resolve())
