@@ -3,7 +3,7 @@ import os
 import stat
 import tempfile
 from functools import partial
-from typing import Any, Dict
+from typing import Any, Dict, List
 from pathlib import Path
 
 from qtpy import QtCore, QtWidgets
@@ -222,14 +222,14 @@ class ConfigurationHandler(QtCore.QObject):
         mappings = self.get_config_value("setting_path_mappings", {})
         return mappings if isinstance(mappings, dict) else {}
 
-    def get_ignored_missing_settings(self) -> list[str]:
+    def get_ignored_missing_settings(self) -> List[str]:
         ignored = self.get_config_value("ignored_missing_settings", [])
         return ignored if isinstance(ignored, list) else []
 
     def set_setting_path_mappings(self, mappings: Dict[str, str]) -> None:
         self.set_config_value("setting_path_mappings", mappings)
 
-    def set_ignored_missing_settings(self, ignored: list[str]) -> None:
+    def set_ignored_missing_settings(self, ignored: List[str]) -> None:
         self.set_config_value("ignored_missing_settings", ignored)
 
     def _change_file_loading_config(self, name: str, value: Any) -> None:

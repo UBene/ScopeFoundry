@@ -2,7 +2,7 @@ import datetime
 import json
 import shutil
 from pathlib import Path
-from typing import Dict, Iterable, Mapping, Optional
+from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 
 
 class StateHistoryApplicationAdapter:
@@ -66,7 +66,7 @@ class StateHistoryStore:
         self.history_dir = Path(history_dir)
         self.history_dir.mkdir(parents=True, exist_ok=True)
 
-    def entry_paths(self) -> list[tuple[str, Path]]:
+    def entry_paths(self) -> List[Tuple[str, Path]]:
         entries = []
         if not self.history_dir.is_dir():
             return entries
@@ -171,7 +171,7 @@ class StateHistoryManager:
         self.history_dir = Path(history_dir)
         self.store.set_history_dir(history_dir)
 
-    def entry_paths(self) -> list[tuple[str, Path]]:
+    def entry_paths(self) -> List[Tuple[str, Path]]:
         return self.store.entry_paths()
 
     def prune(self) -> None:
