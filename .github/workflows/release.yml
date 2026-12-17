@@ -100,7 +100,7 @@ jobs:
               raise SystemExit("Missing installed wheel resources:\n" + "\n".join(missing))
           PY
       - name: Upload Python distributions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: python-package-distributions
           path: dist/
@@ -163,7 +163,7 @@ jobs:
               Out-File -Encoding ascii "dist/$($_.Name).sha256"
           }
       - name: Upload installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ScopeFoundry-Windows-Installer
           path: |
@@ -195,12 +195,12 @@ jobs:
           fi
       - name: Download Python distributions
         if: needs.validate.outputs.publish_pypi == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: python-package-distributions
           path: dist/python
       - name: Download Windows installer
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: ScopeFoundry-Windows-Installer
           path: dist/windows
@@ -225,3 +225,4 @@ jobs:
           prerelease: ${{ needs.validate.outputs.prerelease }}
           make_latest: ${{ needs.validate.outputs.make_latest }}
           files: release-assets/*
+.
