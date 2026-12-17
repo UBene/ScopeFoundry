@@ -1,14 +1,16 @@
 import subprocess
 import shutil
 from datetime import datetime
-try:
-    import tomllib
-except ImportError:
-    tomllib = None
+
 from dataclasses import dataclass, field
 from pathlib import Path
+import sys
 from typing import Dict, Iterable, List, Optional
 
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 DEFAULT_PYTHON = "3.14"
 MINIMUM_PYTHON_WITHOUT_WARNING = (3, 13)
@@ -119,7 +121,8 @@ def create_advisory_snapshot(project_folder: Path) -> Optional[Path]:
                 f"requirements.txt={'captured' if (snapshot / 'requirements.txt').is_file() else 'none'}",
                 f"conda-environment.yml={'captured' if (snapshot / 'conda-environment.yml').is_file() else 'none'}",
             )
-        ) + "\n",
+        )
+        + "\n",
         encoding="utf-8",
     )
 
@@ -158,8 +161,6 @@ def validate_existing_python_constraints(
             )
     manifest = project_folder / "pyproject.toml"
     if not manifest.is_file():
-        return None
-    if tomllib is None:
         return None
     try:
         data = tomllib.loads(manifest.read_text(encoding="utf-8"))
@@ -209,10 +210,14 @@ def create_project(
     project_folder = project_folder.expanduser().resolve()
     project_folder.mkdir(parents=True, exist_ok=True)
     if not uv_available():
-        raise RuntimeError("uv is required; install uv before creating a Project Folder")
+        raise RuntimeError(
+            "uv is required; install uv before creating a Project Folder"
+        )
     policy_warnings = validate_python_policy(python)
-    if any("incompatible" in warning.lower() or "unsupported" in warning.lower()
-           for warning in policy_warnings):
+    if any(
+        "incompatible" in warning.lower() or "unsupported" in warning.lower()
+        for warning in policy_warnings
+    ):
         raise RuntimeError("; ".join(policy_warnings))
 
     manifest = project_folder / "pyproject.toml"
@@ -297,7 +302,9 @@ def update_project(
     if not project_folder.is_dir():
         raise ValueError(f"Project Folder does not exist: {project_folder}")
     if not uv_available():
-        raise RuntimeError("uv is required; install uv before updating a Project Folder")
+        raise RuntimeError(
+            "uv is required; install uv before updating a Project Folder"
+        )
 
     manifest = project_folder / "pyproject.toml"
     manifest_created = not manifest.is_file()
@@ -312,15 +319,15 @@ def update_project(
     except (OSError, subprocess.SubprocessError) as err:
         warnings.append(f"Advisory migration snapshot failed: {err}")
     if snapshot is not None:
-        warnings.append(
-            f"Advisory migration snapshot created: {snapshot}"
-        )
+        warnings.append(f"Advisory migration snapshot created: {snapshot}")
 
     if manifest_created:
         selected_python = python or DEFAULT_PYTHON
         policy_warnings = validate_python_policy(selected_python)
-        if any("incompatible" in warning.lower() or "unsupported" in warning.lower()
-               for warning in policy_warnings):
+        if any(
+            "incompatible" in warning.lower() or "unsupported" in warning.lower()
+            for warning in policy_warnings
+        ):
             raise RuntimeError("; ".join(policy_warnings))
         warnings.extend(policy_warnings)
         git_initialized = _init_uv(project_folder, selected_python)
@@ -328,8 +335,10 @@ def update_project(
         selected_python = python
         if selected_python:
             policy_warnings = validate_python_policy(selected_python)
-            if any("incompatible" in warning.lower() or "unsupported" in warning.lower()
-                   for warning in policy_warnings):
+            if any(
+                "incompatible" in warning.lower() or "unsupported" in warning.lower()
+                for warning in policy_warnings
+            ):
                 raise RuntimeError("; ".join(policy_warnings))
             warnings.extend(policy_warnings)
         constraint_error = validate_existing_python_constraints(

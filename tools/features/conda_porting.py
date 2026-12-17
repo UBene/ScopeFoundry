@@ -2,11 +2,16 @@ import json
 import os
 import shutil
 import subprocess
-import tomllib
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, List, Optional
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 
 @dataclass
@@ -39,8 +44,7 @@ def list_conda_environments() -> List[str]:
     if not isinstance(environments, list):
         raise RuntimeError("Conda did not return an environment list")
     return [
-        str(Path(environment).expanduser().resolve())
-        for environment in environments
+        str(Path(environment).expanduser().resolve()) for environment in environments
     ]
 
 
@@ -106,7 +110,8 @@ def extract_conda_environment(
                 "environment.yml=captured",
                 "requirements.txt=captured",
             )
-        ) + "\n",
+        )
+        + "\n",
         encoding="utf-8",
     )
     return snapshot
@@ -222,7 +227,7 @@ def replace_manifest_dependency(
                     second = line.find(quote, first + 1)
                     if second < 0:
                         break
-                    quoted.append(line[first + 1:second])
+                    quoted.append(line[first + 1 : second])
                     start = second + 1
             updated_line = line
             for item in quoted:
@@ -262,12 +267,14 @@ def port_project(
     replacements = [
         requirement
         for requirement in imported
-        if parse_dependency_name(requirement)
-        in (conflict_decisions or {})
-        and (conflict_decisions or {}).get(
+        if parse_dependency_name(requirement) in (conflict_decisions or {})
+        and (conflict_decisions or {})
+        .get(
             parse_dependency_name(requirement),
             "keep",
-        ).lower() == "replace"
+        )
+        .lower()
+        == "replace"
     ]
     replace_manifest_dependency(project_folder, replacements)
 
@@ -276,8 +283,11 @@ def port_project(
         update_project,
         uv_available,
     )
+
     if not uv_available():
-        raise RuntimeError("uv is required; install uv before porting Conda dependencies")
+        raise RuntimeError(
+            "uv is required; install uv before porting Conda dependencies"
+        )
 
     snapshot = None
     snapshot_warning = None
@@ -290,9 +300,7 @@ def port_project(
             snapshot_warning = f"Advisory migration snapshot created: {snapshot}"
 
     missing = [
-        requirement
-        for requirement in imported
-        if requirement not in replacements
+        requirement for requirement in imported if requirement not in replacements
     ]
     if missing:
         subprocess.run(

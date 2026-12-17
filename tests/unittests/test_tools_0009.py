@@ -85,11 +85,17 @@ class Tools0009Tests(unittest.TestCase):
         self.assertEqual(process.pid, 4242)
         popen.assert_called_once()
         args, kwargs = popen.call_args
-        self.assertEqual(
-            args[0],
-            ["uv", "run", "python", "-m", "demo_app.app"],
+        expected_command = (
+            f'cd "{self.project_folder.resolve()}" && '
+            "uv run python -m demo_app.app"
         )
+        self.assertEqual(args[0], expected_command)
+        self.assertTrue(kwargs["shell"])
         self.assertEqual(kwargs["cwd"], str(self.project_folder.resolve()))
+        self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+        self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
+        self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
+        self.assertTrue(kwargs["start_new_session"])
 
     @patch("ScopeFoundry.logged_quantity.logged_quantity.subprocess.Popen")
     def test_logged_quantity_detached_command_preserves_all_arguments(self, popen):

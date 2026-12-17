@@ -1,5 +1,6 @@
 import subprocess
 from pathlib import Path
+from qtpy import QtWidgets
 
 from ScopeFoundry.tools.features.project_management import create_project
 from ScopeFoundry.tools.features.new_app import run_app_detached
@@ -36,6 +37,68 @@ class CreateProject(Page):
             "status",
             "run",
         )
+
+    def setup_figure(self) -> None:
+        self.ui = QtWidgets.QWidget()
+        self.layout = QtWidgets.QFormLayout(self.ui)
+
+        project_folder_lq = self.settings.get_lq("project folder")
+        self.project_folder_widget = QtWidgets.QLineEdit(
+            str(project_folder_lq.val)
+        )
+        self.project_folder_widget.textChanged.connect(
+            lambda text: project_folder_lq.update_value(text, _from_ui=True)
+        )
+
+        browse_button = QtWidgets.QPushButton("Select Project Folder")
+        browse_button.clicked.connect(self.select_project_folder)
+
+        folder_row = QtWidgets.QWidget()
+        folder_layout = QtWidgets.QHBoxLayout(folder_row)
+        folder_layout.setContentsMargins(0, 0, 0, 0)
+        folder_layout.addWidget(self.project_folder_widget)
+        folder_layout.addWidget(browse_button)
+        self.layout.addRow("project folder", folder_row)
+
+        application_name_lq = self.settings.get_lq("application name")
+        application_name_widget = application_name_lq.new_default_widget()
+        application_name_widget.textChanged.connect(
+            lambda text: application_name_lq.update_value(text, _from_ui=True)
+        )
+        self.layout.addRow("application name", application_name_widget)
+
+        self.layout.addRow(
+            "python",
+            self.settings.get_lq("python").new_default_widget(),
+        )
+        self.layout.addRow(
+            "create project",
+            self.operations.new_button("create project"),
+        )
+        self.layout.addRow(
+            "status",
+            self.settings.get_lq("status").new_default_widget(),
+        )
+        self.layout.addRow(
+            "run",
+            self.settings.get_lq("run").new_default_widget(),
+        )
+
+    def select_project_folder(self) -> None:
+        current = str(self.settings["project folder"]).strip()
+        start = current or str(Path.cwd())
+        selected = QtWidgets.QFileDialog.getExistingDirectory(
+            self.ui,
+            "Select Project Folder",
+            start,
+        )
+        if not selected:
+            return
+
+        project_folder = str(Path(selected).expanduser().resolve())
+        self.settings["project folder"] = project_folder
+        if hasattr(self, "project_folder_widget"):
+            self.project_folder_widget.setText(project_folder)
 
     def create_project(self) -> None:
         project_folder = Path(self.settings["project folder"]).expanduser().resolve()
