@@ -109,6 +109,22 @@ class BaseMicroscopeApp(BaseApp):
         )
 
         self.configuration_handler = ConfigurationHandler(self)
+        from ScopeFoundry.recommendations import RecommendationEngine
+
+        try:
+            associated_project_folder = self.configuration_handler.get_project_folder()
+        except (OSError, ValueError):
+            associated_project_folder = None
+        self.recommendation_engine = RecommendationEngine(
+            project_folder=associated_project_folder,
+            implementation_path=self.implementation_path,
+            application_config_path=self.microscope_config_path,
+            application_entry_path=self.implementation_file,
+            application_name=self.name,
+        )
+        from .recommendations_ui import RecommendationsUI
+
+        self.recommendations_ui = RecommendationsUI(self)
         self._setup_log_file_handler()
         self._setup_settings_operations(**kwargs)
 
@@ -137,6 +153,8 @@ class BaseMicroscopeApp(BaseApp):
 
         self.dynamic_components = DynamicComponents(self)
         self._setup_ui_base()
+        self.recommendations_ui.application.refresh_lightweight()
+        self.recommendations_ui.start_update_probe()
         self._setup_ui_buttons()
         self._setup_ui_tree_column()
         if self.mdi:
@@ -164,6 +182,24 @@ class BaseMicroscopeApp(BaseApp):
 
     def save_microscope_config(self, config: Dict[str, Any]) -> None:
         self.configuration_handler.save_config(config)
+
+    def get_application_recommendations(self):
+        return self.recommendations_ui.application.refresh()
+
+    def query_feature_availability(self, feature_id: str):
+        return self.recommendation_engine.query_feature(feature_id)
+
+    def resolve_application_recommendation(
+        self,
+        recommendation_id: str,
+        action_id: str,
+        parameters=None,
+    ):
+        return self.recommendation_engine.resolve(
+            recommendation_id,
+            action_id,
+            parameters,
+        )
 
     def _skip_protected_settings(self) -> bool:
         """Check whether file loading should skip protected settings."""
@@ -417,14 +453,27 @@ class BaseMicroscopeApp(BaseApp):
             QtWidgets.QSizePolicy.Policy.Maximum,
         )
         settings_btn = QtWidgets.QPushButton(" Preferences")
+        self.settings_btn = settings_btn
         settings_btn.clicked.connect(lambda _checked=False: self.show_app_settings())
         settings_btn.setIcon(QtGui.QIcon(str(self.settings_icon_path)))
+        recommendation_btn = QtWidgets.QPushButton()
+        recommendation_btn.setObjectName("recommendation_indicator")
+        recommendation_btn.setText("")
+        recommendation_btn.setToolTip("Open application recommendations")
+        recommendation_btn.clicked.connect(
+            lambda _checked=False: self.show_app_settings("recommendations")
+        )
+        recommendation_btn.hide()
+        self.recommendation_btn = recommendation_btn
+        if hasattr(self, "recommendations_ui"):
+            self.recommendations_ui.set_recommendation_button(recommendation_btn)
         relaod_btn = self.operations.new_button("Reload_Codes")
         relaod_btn.setText("")
         relaod_btn.setFixedWidth(20)
         self._app_widget_buttons_layout = QtWidgets.QHBoxLayout()
         self._app_widget_buttons_layout.addWidget(relaod_btn)
         self._app_widget_buttons_layout.addWidget(settings_btn)
+        self._app_widget_buttons_layout.addWidget(recommendation_btn)
         app_widget.layout().addLayout(self._app_widget_buttons_layout)
         app_widget.setObjectName("app_settings")
         app_widget.setTitle("to inspect drop a .h5 or .ini, to load also press ctrl")
@@ -1734,7 +1783,11 @@ class BaseMicroscopeApp(BaseApp):
         measure.update_display()
         self.bring_measure_ui_to_front(measure)
 
-    def show_app_settings(self, tab: str | None = None) -> None:
+    def show_app_settings(self, tab: Optional[str] = None) -> None:
+        if hasattr(self, "recommendations_ui"):
+            self.recommendations_ui.application.refresh_lightweight()
+            self.recommendations_ui.update_preferences_indicator()
+            self.recommendations_ui.start_update_probe()
         if not hasattr(self, "_app_settings_widget"):
 
             app_widget = new_widget(self)
@@ -1781,6 +1834,11 @@ class BaseMicroscopeApp(BaseApp):
             preference_list.addItem("App settings")
             preference_stack.addWidget(app_tab)
 
+            preference_list.addItem("Project")
+            preference_stack.addWidget(
+                self.recommendations_ui.new_project_preferences_widget()
+            )
+
             file_loading_tab = QtWidgets.QWidget()
             file_loading_layout = QtWidgets.QVBoxLayout(file_loading_tab)
             file_loading_layout.addWidget(self.configuration_handler.new_widget())
@@ -1802,17 +1860,27 @@ class BaseMicroscopeApp(BaseApp):
             preference_list.addItem("Profiles")
             preference_stack.addWidget(self.profile_ui.new_preferences_widget())
 
+            preference_list.addItem("Recommendations")
+            preference_stack.addWidget(
+                self.recommendations_ui.new_recommendations_preferences_widget()
+            )
+
             preferences_layout.addWidget(preference_list)
             preferences_layout.addWidget(preference_stack, 1)
             layout.addLayout(preferences_layout)
             preference_list.setCurrentRow(0)
 
-        if tab == "components":
-            self._app_preferences_list.setCurrentRow(2)
-        elif tab == "profiles":
-            self._app_preferences_list.setCurrentRow(3)
-        elif tab == "file-loading":
+        if tab == "project":
             self._app_preferences_list.setCurrentRow(1)
+        elif tab == "file-loading":
+            self._app_preferences_list.setCurrentRow(2)
+        elif tab == "components":
+            self._app_preferences_list.setCurrentRow(3)
+        elif tab == "profiles":
+            self._app_preferences_list.setCurrentRow(4)
+        elif tab == "recommendations":
+            self._app_preferences_list.setCurrentRow(5)
+            self.recommendations_ui.refresh_recommendations_preferences()
 
         self._app_settings_widget.show()
 
