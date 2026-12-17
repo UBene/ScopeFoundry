@@ -107,7 +107,7 @@ jobs:
 
   build-installer:
     name: Build Windows installer
-    needs: test
+    needs: [validate, test]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
