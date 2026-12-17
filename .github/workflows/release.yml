@@ -195,12 +195,12 @@ jobs:
           fi
       - name: Download Python distributions
         if: needs.validate.outputs.publish_pypi == 'true'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v4
         with:
           name: python-package-distributions
           path: dist/python
       - name: Download Windows installer
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v4
         with:
           name: ScopeFoundry-Windows-Installer
           path: dist/windows
