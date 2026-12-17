@@ -2,6 +2,7 @@ name: Run unit tests
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   test:
@@ -12,10 +13,10 @@ jobs:
         qt-api: ["pyqt6", "pyside6"]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 

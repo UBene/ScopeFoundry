@@ -1,6 +1,6 @@
 #define AppName "ScopeFoundry"
 #ifndef AppVersion
-#define AppVersion "2.4.1"
+#define AppVersion "2.4.1a0"
 #endif
 
 [Setup]

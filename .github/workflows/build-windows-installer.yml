@@ -2,9 +2,6 @@ name: Build Windows installer
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - "v*"
 
 permissions:
   contents: write
@@ -16,7 +13,12 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
       - name: Stage installer files
         shell: pwsh
@@ -61,16 +63,9 @@ jobs:
           if (-not (Test-Path $iscc)) {
             throw "Inno Setup compiler not found at $iscc"
           }
-          $setupMatch = [regex]::Match(
-            (Get-Content -Raw -LiteralPath "setup.py"),
-            'version\s*=\s*"([^"]+)"'
-          )
-          if (-not $setupMatch.Success) {
-            throw "Could not determine the ScopeFoundry version from setup.py"
-          }
-          $version = $setupMatch.Groups[1].Value
-          if ("${{ github.ref_type }}" -eq "tag") {
-            $version = "${{ github.ref_name }}".TrimStart("v")
+          $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not determine the ScopeFoundry version from pyproject.toml"
           }
           Write-Host "Building ScopeFoundry $version"
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
@@ -95,7 +90,7 @@ jobs:
           }
 
       - name: Upload installer
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: ScopeFoundry-Windows-Installer
           path: |
@@ -103,12 +98,3 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
           retention-days: 30
-
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          make_latest: true
-          files: |
-            dist/*.exe
-            dist/*.sha256
