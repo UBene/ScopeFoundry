@@ -67,6 +67,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Could not determine the ScopeFoundry version from pyproject.toml"
           }
+          $version = $version.Trim()
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw "ScopeFoundry version from pyproject.toml is empty"
+          }
           Write-Host "Building ScopeFoundry $version"
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
           & $iscc "/DAppVersion=$version" "uv_installers/scopefoundry.iss"
