@@ -1,6 +1,7 @@
 from pathlib import Path
 import os
 import subprocess
+import shlex
 from collections import deque
 from enum import Enum
 from functools import partial
@@ -98,10 +99,12 @@ class LoggedQuantity(QtCore.QObject):
         is_clipboardable: bool = False,
         default_widget_factory=None,
         set_before_connection: bool = False,  # when loading a profile, this setting is applied before the hardware connection is established.
+        cwd: str = None,
     ):
         QtCore.QObject.__init__(self)
 
         self.name = name
+        self.cwd = str(Path(cwd).expanduser().resolve()) if cwd else None
 
         if dtype in [int, str, float]:
             pass
@@ -203,7 +206,7 @@ class LoggedQuantity(QtCore.QObject):
 
     @property
     def val_str(self):
-        self.coerce_to_str(self.val)
+        return self.coerce_to_str(self.val)
 
     def _expand_choices(self, choices: Iterable) -> Union[Tuple[str, Any], None]:
         """returns [(name, val)...] or None"""
@@ -212,10 +215,10 @@ class LoggedQuantity(QtCore.QObject):
         return [_expand_choice(c, self.dtype) for c in choices]
 
     def __str__(self):
-        return f"{self.name} = {self.val}"
+        return f"{self.path} = {self.val}"
 
     def __repr__(self):
-        return f"LQ: {self.name} = {self.val}"
+        return f"LQ: {self.path} = {self.val}"
 
     def read_from_hardware(self, send_signal: bool = True):
         self.log.debug(f"{self.name}: read_from_hardware send_signal={send_signal}")
@@ -228,7 +231,7 @@ class LoggedQuantity(QtCore.QObject):
             )
         else:
             self.log.warning(
-                f"{self.name} read_from_hardware called when not connected to hardware"
+                f"{self.path} read_from_hardware called when not connected to hardware"
             )
         return self.val
 
@@ -1559,12 +1562,23 @@ class LoggedQuantity(QtCore.QObject):
         run_button.clicked.connect(self.run_subprocess_detached)
 
     def run_subprocess_detached(self):
-        subprocess.Popen(
-            self.val.split(),
-            shell=True,
-            # stdin=subprocess.PIPE,
-            # stdout=subprocess.PIPE,
-            # stderr=subprocess.PIPE,
+        command = shlex.split(str(self.val))
+        if not command:
+            return None
+        cwd = self.cwd
+        if len(command) >= 3 and command[0] == "cd" and command[2] == "&&":
+            cwd = str(Path(command[1]).expanduser().resolve())
+            command = command[3:]
+        if not command:
+            return None
+        return subprocess.Popen(
+            command,
+            shell=False,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
         )
 
 
