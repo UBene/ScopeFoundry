@@ -1,4 +1,4 @@
-from typing import TypedDict, Union
+from typing import List, TypedDict, Union
 
 import numpy as np
 from qtpy.QtWidgets import QComboBox, QDoubleSpinBox
@@ -182,7 +182,7 @@ class InterationsEditorController(EditorBaseController):
 
 def link_iteration_items(item_list) -> bool:
     """returns if the list is valid in terms iteration items"""
-    start_iter_items: list[StartIterationItem] = []
+    start_iter_items: List[StartIterationItem] = []
     for i in range(item_list.count()):
         item = item_list.get_item(i)
         if isinstance(item, StartIterationItem):
