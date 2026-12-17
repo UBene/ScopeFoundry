@@ -225,4 +225,3 @@ jobs:
           prerelease: ${{ needs.validate.outputs.prerelease }}
           make_latest: ${{ needs.validate.outputs.make_latest }}
           files: release-assets/*
-.
