@@ -10,10 +10,13 @@ A collection of components, can spawn threads for parallel execution of componen
 A directory that contains ScopeFoundry implementations, including multiple Applications and a single **ScopeFoundryHW Folder** containing Components. It is the default root when launching Applicatons.
 
 **Installer**
-A workflow that creates or selects a **Project Folder**, prepares `uv` and a selected Python version, and hands the selected create or update operation to **Project Management**.
+A workflow that prepares `uv` and optional development prerequisites, then launches **ScopeFoundry Tools**.
 
 **Project Management**
 Operations that create, update, reconcile, or open a **Project Folder** and its associated Application environment. It is performed by ScopeFoundry Tools or explicit ScopeFoundry project commands.
+
+**Tools Mode**
+A top-level scope of ScopeFoundry Tools: Create Project, Open Project, or IPYNB.
 
 **Reconciliation**
 Bringing a **Project Folder**’s managed ScopeFoundry state into agreement with the framework without replacing unrelated project content.
@@ -96,3 +99,13 @@ _Avoid_: HDF5 file, data file
 
 **Dynamic Component Lifecycle**
 The discovery and persisted state behavior for restoring, adding, renaming, configuring, removing, and rolling back a **Component** after **Application** startup.
+
+**Recommendation**
+A framework-defined or application-defined suggestion that a condition is unresolved and may affect **Application** or project features.
+
+**Recommendation State**
+The applicability lifecycle of a **Recommendation**: active, dismissed, or stale.
+A resolved **Recommendation** is not represented as a state; it is omitted after a successful live re-check no longer finds it applicable.
+
+**Feature Capability**
+The availability of a named application or project feature, with the **Recommendations** that affect it.

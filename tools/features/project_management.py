@@ -1,0 +1,382 @@
+import subprocess
+import shutil
+from datetime import datetime
+
+from dataclasses import dataclass, field
+from pathlib import Path
+import sys
+from typing import Dict, Iterable, List, Optional
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
+DEFAULT_PYTHON = "3.14"
+MINIMUM_PYTHON_WITHOUT_WARNING = (3, 13)
+
+
+@dataclass
+class InstallerResult:
+    project_folder: Path
+    python: str
+    created: bool
+    manifest_created: bool = False
+    git_initialized: bool = False
+    warnings: List[str] = field(default_factory=list)
+    imported: List[str] = field(default_factory=list)
+    skipped: List[str] = field(default_factory=list)
+    conflicts: List[str] = field(default_factory=list)
+    snapshot: Optional[Path] = None
+
+
+def _run(command: Iterable[str], cwd: Path) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            list(command),
+            cwd=str(cwd),
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or error.stdout or "").strip()
+        if detail:
+            raise RuntimeError(detail) from error
+        raise
+
+
+def uv_available() -> bool:
+    return shutil.which("uv") is not None
+
+
+def _init_uv(project_folder: Path, python: str) -> bool:
+    project_folder = project_folder.expanduser().resolve()
+    git_available = shutil.which("git") is not None
+    vcs = "git" if git_available else "none"
+    (project_folder / ".python-version").write_text(
+        f"{python}\n",
+        encoding="utf-8",
+    )
+    _run(
+        [
+            "uv",
+            "init",
+            "--python",
+            python,
+            "--bare",
+            "--no-readme",
+            "--vcs",
+            vcs,
+        ],
+        project_folder,
+    )
+    _run(["uv", "venv", "--python", python], project_folder)
+    return git_available
+
+
+def create_advisory_snapshot(project_folder: Path) -> Optional[Path]:
+    project_folder = project_folder.expanduser().resolve()
+    project_folder.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    snapshot = project_folder / ".scopefoundry" / "migration" / timestamp
+    snapshot.mkdir(parents=True, exist_ok=True)
+
+    copied = False
+    manifest = project_folder / "pyproject.toml"
+    if manifest.is_file():
+        shutil.copy2(manifest, snapshot / "pyproject.toml")
+        copied = True
+
+    requirements = project_folder / "requirements.txt"
+    if requirements.is_file():
+        shutil.copy2(requirements, snapshot / "requirements.txt")
+        copied = True
+
+    conda = shutil.which("conda")
+    if conda is not None:
+        try:
+            result = subprocess.run(
+                [conda, "env", "export", "--from-history", "--no-builds"],
+                cwd=str(project_folder),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+        except subprocess.SubprocessError:
+            result = None
+        if result is not None:
+            (snapshot / "conda-environment.yml").write_text(
+                result.stdout,
+                encoding="utf-8",
+            )
+            copied = True
+
+    (snapshot / "manifest.txt").write_text(
+        "\n".join(
+            (
+                f"timestamp={timestamp}",
+                f"project_folder={project_folder}",
+                f"pyproject.toml={'captured' if (snapshot / 'pyproject.toml').is_file() else 'none'}",
+                f"requirements.txt={'captured' if (snapshot / 'requirements.txt').is_file() else 'none'}",
+                f"conda-environment.yml={'captured' if (snapshot / 'conda-environment.yml').is_file() else 'none'}",
+            )
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    return snapshot
+
+
+def validate_python_policy(python: str) -> List[str]:
+    try:
+        parts = [int(part) for part in python.strip().split(".")]
+    except ValueError:
+        return [f"Unsupported Python version '{python}'"]
+    if len(parts) < 2:
+        return [f"Unsupported Python version '{python}'"]
+
+    version = ".".join(str(part) for part in parts)
+    warnings = []
+    if tuple(parts[:2]) < MINIMUM_PYTHON_WITHOUT_WARNING:
+        warnings.append(
+            f"Python {version} is 3.12 or below and may have compatibility limitations"
+        )
+    return warnings
+
+
+def validate_existing_python_constraints(
+    project_folder: Path,
+    selected_python: Optional[str],
+) -> Optional[str]:
+    project_folder = project_folder.expanduser().resolve()
+    python_version = project_folder / ".python-version"
+    if selected_python and python_version.is_file():
+        existing = python_version.read_text(encoding="utf-8").strip()
+        if existing and existing != selected_python:
+            return (
+                f"Selected Python {selected_python} conflicts with "
+                f".python-version ({existing}); existing constraints were preserved"
+            )
+    manifest = project_folder / "pyproject.toml"
+    if not manifest.is_file():
+        return None
+    try:
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, OSError):
+        return None
+    constraint = data.get("project", {}).get("requires-python")
+    if selected_python and constraint:
+        try:
+            from packaging.specifiers import SpecifierSet
+            from packaging.version import Version
+
+            if not SpecifierSet(str(constraint)).contains(Version(selected_python)):
+                return (
+                    f"Selected Python {selected_python} is outside "
+                    f"requires-python '{constraint}'; existing constraints were preserved"
+                )
+        except ImportError:
+            pass
+    return None
+
+
+def _has_scopefoundry_requirement(project_folder: Path) -> bool:
+    manifest = project_folder / "pyproject.toml"
+    if not manifest.is_file():
+        return False
+    text = manifest.read_text(encoding="utf-8")
+    if tomllib is not None:
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError:
+            return True
+        except OSError:
+            return True
+    else:
+        data = {}
+        if "scopefoundry" in text.lower():
+            return True
+    dependencies = data.get("project", {}).get("dependencies", [])
+    return any(str(item).lower().startswith("scopefoundry") for item in dependencies)
+
+
+def create_project(
+    project_folder: Path,
+    app_name: Optional[str],
+    python: str = DEFAULT_PYTHON,
+) -> InstallerResult:
+    project_folder = project_folder.expanduser().resolve()
+    project_folder.mkdir(parents=True, exist_ok=True)
+    if not uv_available():
+        raise RuntimeError(
+            "uv is required; install uv before creating a Project Folder"
+        )
+    policy_warnings = validate_python_policy(python)
+    if any(
+        "incompatible" in warning.lower() or "unsupported" in warning.lower()
+        for warning in policy_warnings
+    ):
+        raise RuntimeError("; ".join(policy_warnings))
+
+    manifest = project_folder / "pyproject.toml"
+    manifest_created = not manifest.is_file()
+    git_initialized = False
+    warnings = policy_warnings
+    imported = []
+    skipped = []
+    conflicts = []
+    snapshot = None
+
+    try:
+        snapshot = create_advisory_snapshot(project_folder)
+    except (OSError, subprocess.SubprocessError) as err:
+        warnings.append(f"Advisory migration snapshot failed: {err}")
+    if snapshot is not None:
+        warnings.append(f"Advisory migration snapshot created: {snapshot}")
+
+    if manifest_created:
+        git_initialized = _init_uv(project_folder, python)
+
+    _run(["uv", "add", "ScopeFoundry"], project_folder)
+    _run(["uv", "sync"], project_folder)
+
+    from .project import init_project_folder
+
+    reconciliation = init_project_folder(project_folder, app_name)
+    skill_result = reconciliation.get("skill_sync_result")
+    if skill_result is not None and getattr(skill_result, "errors", ()):
+        warnings.append(
+            "ScopeFoundry Skill synchronization warning: "
+            + "; ".join(skill_result.errors)
+        )
+    skill_sync_error = reconciliation.get("skill_sync_error")
+    if skill_sync_error:
+        warnings.append(
+            f"ScopeFoundry Skill synchronization warning: {skill_sync_error}"
+        )
+
+    return InstallerResult(
+        project_folder=project_folder,
+        python=python,
+        created=True,
+        manifest_created=manifest_created,
+        git_initialized=git_initialized,
+        warnings=warnings,
+        imported=imported,
+        skipped=skipped,
+        conflicts=conflicts,
+        snapshot=snapshot,
+    )
+
+
+def upgrade_scopefoundry(project_folder: Path) -> dict:
+    project_folder = project_folder.expanduser().resolve()
+    if not project_folder.is_dir():
+        raise ValueError(f"Project Folder does not exist: {project_folder}")
+    if not (project_folder / "pyproject.toml").is_file():
+        raise ValueError("Project Folder has no pyproject.toml")
+    if not uv_available():
+        raise RuntimeError("uv is required; install uv before updating ScopeFoundry")
+
+    _run(
+        ["uv", "sync", "--upgrade-package", "ScopeFoundry"],
+        project_folder,
+    )
+
+    from .project import init_project_folder
+
+    reconciliation = init_project_folder(project_folder)
+    return {
+        "project_folder": project_folder,
+        "reconciliation": reconciliation,
+    }
+
+
+def update_project(
+    project_folder: Path,
+    python: Optional[str] = None,
+) -> InstallerResult:
+    project_folder = project_folder.expanduser().resolve()
+    if not project_folder.is_dir():
+        raise ValueError(f"Project Folder does not exist: {project_folder}")
+    if not uv_available():
+        raise RuntimeError(
+            "uv is required; install uv before updating a Project Folder"
+        )
+
+    manifest = project_folder / "pyproject.toml"
+    manifest_created = not manifest.is_file()
+    git_initialized = False
+    warnings = []
+    imported = []
+    skipped = []
+    conflicts = []
+    snapshot = None
+    try:
+        snapshot = create_advisory_snapshot(project_folder)
+    except (OSError, subprocess.SubprocessError) as err:
+        warnings.append(f"Advisory migration snapshot failed: {err}")
+    if snapshot is not None:
+        warnings.append(f"Advisory migration snapshot created: {snapshot}")
+
+    if manifest_created:
+        selected_python = python or DEFAULT_PYTHON
+        policy_warnings = validate_python_policy(selected_python)
+        if any(
+            "incompatible" in warning.lower() or "unsupported" in warning.lower()
+            for warning in policy_warnings
+        ):
+            raise RuntimeError("; ".join(policy_warnings))
+        warnings.extend(policy_warnings)
+        git_initialized = _init_uv(project_folder, selected_python)
+    else:
+        selected_python = python
+        if selected_python:
+            policy_warnings = validate_python_policy(selected_python)
+            if any(
+                "incompatible" in warning.lower() or "unsupported" in warning.lower()
+                for warning in policy_warnings
+            ):
+                raise RuntimeError("; ".join(policy_warnings))
+            warnings.extend(policy_warnings)
+        constraint_error = validate_existing_python_constraints(
+            project_folder,
+            selected_python,
+        )
+        if constraint_error:
+            raise ValueError(constraint_error)
+    if _has_scopefoundry_requirement(project_folder):
+        _run(["uv", "remove", "ScopeFoundry"], project_folder)
+
+    _run(["uv", "add", "ScopeFoundry"], project_folder)
+    _run(["uv", "sync", "--upgrade-package", "ScopeFoundry"], project_folder)
+
+    from .project import init_project_folder
+
+    reconciliation = init_project_folder(project_folder)
+    skill_result = reconciliation.get("skill_sync_result")
+    if skill_result is not None and getattr(skill_result, "errors", ()):
+        warnings.append(
+            "ScopeFoundry Skill synchronization warning: "
+            + "; ".join(skill_result.errors)
+        )
+    skill_sync_error = reconciliation.get("skill_sync_error")
+    if skill_sync_error:
+        warnings.append(
+            f"ScopeFoundry Skill synchronization warning: {skill_sync_error}"
+        )
+
+    return InstallerResult(
+        project_folder=project_folder,
+        python=python or "preserved",
+        created=False,
+        manifest_created=manifest_created,
+        git_initialized=git_initialized,
+        warnings=warnings,
+        imported=imported,
+        skipped=skipped,
+        conflicts=conflicts,
+        snapshot=snapshot,
+    )

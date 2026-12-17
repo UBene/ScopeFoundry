@@ -16,9 +16,15 @@ from ScopeFoundry.tools.pages.new_app import NewApp
 from ScopeFoundry.tools.pages.new_hardware import NewHardware
 from ScopeFoundry.tools.pages.new_measurement import NewMeasurement
 from ScopeFoundry.tools.pages.publish_hw import PublishHW
-from ScopeFoundry.tools.pages.welcome import WelcomePage
 from ScopeFoundry.tools.pages.ipynb import IPynbPage
 from ScopeFoundry.tools.pages.update_project import UpdateProject
+from ScopeFoundry.tools.pages.create_project import CreateProject
+from ScopeFoundry.tools.pages.recommendations import RecommendationsPage
+from ScopeFoundry.tools.pages.port_conda import PortCondaToUv
+from ScopeFoundry.recommendations import (
+    RecommendationEngine,
+)
+from ScopeFoundry.recommendations import register_tools_porting_recommendation
 
 ROOT = Path(__file__).parent.parent
 ICONS_PATH = ROOT / "base_app/icons"
@@ -45,9 +51,16 @@ class ToolsApp(QtWidgets.QMainWindow):
             initial=str(resolved_project_folder),
             is_dir=True,
         )
+        self.settings.New(
+            "mode",
+            str,
+            initial="Open Project",
+            choices=["Create Project", "Open Project", "IPYNB"],
+        )
         self.settings.get_lq("project folder").add_listener(
             lambda: self._project_folder_changed(self.settings["project folder"])
         )
+        self.settings.get_lq("mode").add_listener(self._mode_changed)
         self.settings_path = (
             resolved_project_folder / ".scopefoundry" / "tools.ini"
         )
@@ -61,27 +74,244 @@ class ToolsApp(QtWidgets.QMainWindow):
             "project folder"
         ).new_default_widget()
         project_layout.addWidget(self.project_folder_widget)
-        shell_layout.addLayout(project_layout)
+        self.project_layout_widget = QtWidgets.QWidget()
+        project_layout_container = QtWidgets.QVBoxLayout(self.project_layout_widget)
+        project_layout_container.addLayout(project_layout)
+        shell_layout.addWidget(self.project_layout_widget)
+        self.project_status = QtWidgets.QLabel("")
+        shell_layout.addWidget(self.project_status)
         shell_layout.addWidget(self.tab_widget)
         self.setCentralWidget(shell)
         self.pages: Dict[str, Page] = {}
         self.pages_index = []
+        self.recommendation_engine = RecommendationEngine(
+            project_folder=resolved_project_folder,
+        )
+        register_tools_porting_recommendation(self.recommendation_engine)
+        self._setup_mode_menu()
+        self.statusBar().showMessage(
+            f"Open Project: {resolved_project_folder}"
+        )
+        self.project_valid = False
+
+    def _mode_changed(self, value=None) -> None:
+        mode = value or self.settings["mode"]
+        self.apply_mode(mode)
+
+    def _setup_mode_menu(self) -> None:
+        mode_menu = self.menuBar().addMenu("Mode")
+        action_group = QtWidgets.QActionGroup(self)
+        action_group.setExclusive(True)
+        self.mode_actions = {}
+
+        for mode in ("Create Project", "Open Project", "IPYNB"):
+            action = action_group.addAction(mode)
+            action.setCheckable(True)
+
+            def select_mode(checked=False, selected=mode):
+                if checked:
+                    self.settings["mode"] = selected
+
+            action.triggered.connect(select_mode)
+            mode_menu.addAction(action)
+            self.mode_actions[mode] = action
+
+        self.settings.get_lq("mode").add_listener(
+            lambda: self._sync_mode_menu(self.settings["mode"])
+        )
+        self._sync_mode_menu(self.settings["mode"])
+
+    def _sync_mode_menu(self, mode: str) -> None:
+        action = self.mode_actions.get(mode)
+        if action is not None:
+            action.setChecked(True)
+
+    def apply_mode(self, mode: str) -> None:
+        mode_aliases = {
+            "create": "Create Project",
+            "create project": "Create Project",
+            "open": "Open Project",
+            "open project": "Open Project",
+            "ipynb": "IPYNB",
+            "ipython": "IPYNB",
+        }
+        mode = mode_aliases.get(mode.lower(), mode)
+        if mode not in ("Create Project", "Open Project", "IPYNB"):
+            mode = "Open Project"
+        if self.settings["mode"] != mode:
+            self.settings["mode"] = mode
+        self.project_layout_widget.setVisible(mode == "Open Project")
+        self.project_status.setVisible(mode == "Open Project")
+        self.tab_widget.clear()
+
+        if mode == "Create Project":
+            self.project_status.setText("")
+            self.statusBar().showMessage("Mode: Create Project")
+            if "create project" in self.pages:
+                self.tab_widget.addTab(
+                    self.pages["create project"].ui,
+                    "create project",
+                )
+        elif mode == "IPYNB":
+            self.project_status.setText("")
+            self.statusBar().showMessage("Mode: IPYNB")
+            if "ipynb" in self.pages:
+                self.tab_widget.addTab(self.pages["ipynb"].ui, "ipynb")
+        else:
+            self._activate_open_project()
+
+    def switch_mode(
+        self,
+        mode: str,
+        project_folder=None,
+        implementation_path=None,
+        application_entry_path=None,
+        application_name=None,
+    ) -> None:
+        if project_folder is not None:
+            resolved_project_folder = Path(project_folder).expanduser().resolve()
+            self._selecting_project_folder = True
+            try:
+                self.settings["project folder"] = str(resolved_project_folder)
+            finally:
+                self._selecting_project_folder = False
+            self.settings_path = (
+                resolved_project_folder
+                / ".scopefoundry"
+                / "tools.ini"
+            )
+            resolved_implementation = (
+                Path(implementation_path).expanduser().resolve()
+                if implementation_path is not None
+                else None
+            )
+            resolved_entry = (
+                Path(application_entry_path).expanduser().resolve()
+                if application_entry_path is not None
+                else None
+            )
+            application_config_path = (
+                resolved_entry.with_suffix(".scopefoundry")
+                if resolved_entry is not None
+                else None
+            )
+            self.recommendation_engine = RecommendationEngine(
+                project_folder=resolved_project_folder,
+                implementation_path=resolved_implementation,
+                application_config_path=application_config_path,
+                application_entry_path=resolved_entry,
+                application_name=application_name,
+            )
+            register_tools_porting_recommendation(self.recommendation_engine)
+        self.settings["mode"] = mode
+        self.apply_mode(mode)
+
+    def _activate_open_project(self) -> None:
+        project_folder = Path(
+            self.settings["project folder"]
+        ).expanduser().resolve()
+        marker = project_folder / ".scopefoundry" / "tools.ini"
+        manifest = project_folder / "pyproject.toml"
+
+        if not manifest.is_file() and not marker.is_file():
+            choice = self._missing_settings_choice()
+            if choice == "create":
+                from ScopeFoundry.tools.features.project import prepare_project_marker
+                project_folder.mkdir(parents=True, exist_ok=True)
+                prepare_project_marker(project_folder)
+                self.settings_path = marker
+            elif choice == "select":
+                selected = QtWidgets.QFileDialog.getExistingDirectory(
+                    self,
+                    "Select ScopeFoundry Project Folder",
+                    str(project_folder.parent),
+                )
+                if selected:
+                    selected_folder = Path(selected).expanduser().resolve()
+                    self._selecting_project_folder = True
+                    try:
+                        self.settings["project folder"] = str(selected_folder)
+                    finally:
+                        self._selecting_project_folder = False
+                    from ScopeFoundry.tools.features.project import prepare_project_marker
+                    selected_folder.mkdir(parents=True, exist_ok=True)
+                    marker = prepare_project_marker(selected_folder)
+                    project_folder = selected_folder
+                    manifest = selected_folder / "pyproject.toml"
+                    self.settings_path = marker
+            else:
+                self.project_valid = False
+                self.project_status.setText(
+                    "Project selection or reconciliation was cancelled."
+                )
+                return
+
+        if not marker.is_file():
+            choice = self._missing_settings_choice()
+            if choice != "create":
+                self.project_valid = False
+                self.project_status.setText(
+                    "Project reconciliation was cancelled."
+                )
+                return
+            from ScopeFoundry.tools.features.project import prepare_project_marker
+            prepare_project_marker(project_folder)
+            self.settings_path = marker
+
+        self.project_valid = True
+        self.project_status.setText(f"Project: {project_folder}")
+        application_name = getattr(
+            getattr(self.recommendation_engine, "context", None),
+            "application_name",
+            None,
+        )
+        status = f"Open Project: {project_folder}"
+        if application_name:
+            status += f" | Application: {application_name}"
+        self.statusBar().showMessage(status)
+        for page_name in (
+            "recommendations",
+            "new app",
+            "new hardware",
+            "new measurement",
+            "publish HW on GitHub",
+            "update project",
+            "port Conda to uv",
+        ):
+            if page_name in self.pages:
+                self.tab_widget.addTab(
+                    self.pages[page_name].ui,
+                    page_name,
+                )
+                if page_name == "recommendations":
+                    recommendations_page = self.pages[page_name]
+                    if hasattr(recommendations_page, "refresh"):
+                        recommendations_page.refresh()
+        self.load_project_settings()
 
     def set_project_folder(self, project_folder) -> None:
         resolved = Path(project_folder).expanduser().resolve()
         current = Path(self.settings["project folder"]).expanduser().resolve()
+        self.recommendation_engine = RecommendationEngine(
+            project_folder=resolved,
+        )
+        register_tools_porting_recommendation(self.recommendation_engine)
         if resolved == current:
             self.settings_path = resolved / ".scopefoundry" / "tools.ini"
-            self.load_project_settings()
+            self.apply_mode("Open Project")
             return
         self.settings_path = resolved / ".scopefoundry" / "tools.ini"
         self.settings["project folder"] = str(resolved)
+        self.apply_mode("Open Project")
 
     def _project_folder_changed(self, value=None) -> None:
         if not value:
             return
         resolved = Path(value).expanduser().resolve()
         self.settings_path = resolved / ".scopefoundry" / "tools.ini"
+        self.statusBar().showMessage(
+            f"Project Folder: {resolved}",
+        )
         for page in self.pages.values():
             for lq in page.settings.as_dict().values():
                 if (
@@ -91,7 +321,8 @@ class ToolsApp(QtWidgets.QMainWindow):
                     lq.set_relative_to(resolved)
         if getattr(self, "_selecting_project_folder", False):
             return
-        self.load_project_settings()
+        if self.settings["mode"] == "Open Project":
+            self._activate_open_project()
 
     def load_project_settings(self) -> dict:
         settings = self.read_settings()
@@ -111,12 +342,21 @@ class ToolsApp(QtWidgets.QMainWindow):
     def add_page(self, page: Page) -> None:
         page.setup()
         page.setup_figure()
-        self.tab_widget.addTab(page.ui, page.name)
         self.pages[page.name] = page
         self.pages_index.append(page.name)
 
     def show_page(self, name: str) -> None:
-        self.tab_widget.setCurrentIndex(self.pages_index.index(name))
+        if name == "create project":
+            self.switch_mode("Create Project")
+        elif name == "ipynb":
+            self.switch_mode("IPYNB")
+        else:
+            self.switch_mode("Open Project")
+            if name in self.pages:
+                for index in range(self.tab_widget.count()):
+                    if self.tab_widget.tabText(index) == name:
+                        self.tab_widget.setCurrentIndex(index)
+                        break
 
     def read_and_set_settings(self) -> None:
         self.load_project_settings()
@@ -225,7 +465,7 @@ def main() -> None:
         start_app()
 
 
-START_PAGE = "new app"
+START_PAGE = "Open Project"
 
 
 def start_app(page=START_PAGE, project_folder=None) -> None:
@@ -234,16 +474,16 @@ def start_app(page=START_PAGE, project_folder=None) -> None:
     window.setWindowTitle("ScopeFoundry tools")
     logo_icon = QtGui.QIcon(str(ICONS_PATH / "scopefoundry_logo2C_1024.png"))
     window.setWindowIcon(logo_icon)
-    window.add_page(WelcomePage(window))
     window.add_page(NewApp(window))
     window.add_page(NewHardware(window))
     window.add_page(NewMeasurement(window))
     window.add_page(PublishHW(window))
-    window.add_page(IPynbPage(window))
     window.add_page(UpdateProject(window))
+    window.add_page(PortCondaToUv(window))
+    window.add_page(CreateProject(window))
+    window.add_page(IPynbPage(window))
+    window.add_page(RecommendationsPage(window))
     window.show()
-    if page not in window.pages:
-        page = START_PAGE
     window.show_page(page)
     window.read_and_set_settings()
     app.exec_()

@@ -1,39 +1,78 @@
-ScopeFoundry
-============
+# ScopeFoundry
 
 A Python platform for controlling custom laboratory experiments.
 
 <http://www.scopefoundry.org>
 
-Requirements
-------------
+## Python Requirements
 
-* Python 3.8+ (Currently tested with 3.10, 3.13, 3.14)
-* qtpy with any Qt-binding: PyQt6, PySide6
-* NumPy 1.24+
-* PyQtGraph
-* h5py
+* Currently tested with Python 3.10, 3.13, and 3.14.
+* Python 3.14 is recommended for new projects.
 
 _Optional:_
 
 * qtconsole
-* pyqtdarktheme
+* pyqtdarktheme (for dark mode on windows 10 or lower)
+* matplotlib
 
-Documentation
--------------
+## Installation
 
-See <http://www.scopefoundry.org>
+uv is the recommended Python environment and package manager for new
+ScopeFoundry projects.
 
-Installation
-------------
+If you are porting from ScopeFoundry 2.4.0 or lower, back up `your_project_folder`
+before migration. ScopeFoundry migration snapshots contain only selected
+manifest and dependency text; they are not a full-project backup.
 
-#### If you have all the requirements
+### Windows installer
+
+For Windows, the ScopeFoundry installer is the recommended entry point. Download
+the latest [installer](https://github.com/ScopeFoundry/ScopeFoundry/releases/latest/download/ScopeFoundry-Setup.exe) and run it.
+
+The installer prepares uv and Python and then hands to ScopeFoundry Tools to create or update operations.
+
+We recommend [Visual Studio Code](https://code.visualstudio.com/download) for
+code editing and AI-assisted development extensions.
+
+### Installer equivalent
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if it is
+not already available, then run one of the public ScopeFoundry project commands:
+
+To create a new Project Folder
+
+```sh
+uv run --with ScopeFoundry python -m ScopeFoundry create-project \
+  --project-folder your_project_folder --python 3.14 --app-name your_app
+```
+
+To update an existing uv-managed Project Folder:
+
+```sh
+uv run --with ScopeFoundry python -m ScopeFoundry update-project \
+  --project-folder your_project_folder
+```
+
+ScopeFoundry Tools performs uv environment mutations and Project Folder
+reconciliation. The low-level operations remain available as implementation
+details, but project commands are the supported entry points.
+
+Git and Visual Studio Code are optional for project use.
+
+## Legacy (pip/anaconda)
+
+Anaconda and pip are legacy installation paths. ScopeFoundry migration support
+can set up uv for an existing project and offers import, manual export, or
+continue-without-migration choices. Back up the complete Project Folder before
+starting migration.
+
+### If you already have all the requirements
 
 ```sh
 pip install scopefoundry
 ```
 
-#### From scratch
+### Starting from scratch with Anaconda
 
 1. Download and install the [Miniconda](https://www.anaconda.com/download/success) Python distribution.
 2. Create an environment with the required dependencies. In the `anaconda(3) prompt`, run:
@@ -51,72 +90,85 @@ pip install scopefoundry
     *`qtconsole`, `matplotlib`, and `pyqtdarktheme` are optional.*
 
 
-#### Upgrade
+### Legacy upgrade
 
 ```sh
 # conda activate scopefoundry
 pip install --upgrade scopefoundry
 ```
 
-If you have a folder named `ScopeFoundry` in `your_project_folder`, you are a *core developer* and can either pull from [GitHub](https://github.com/ScopeFoundry/) *or* rename the `ScopeFoundry` to `ScopeFoundryArchive` and:
-
-```sh
-# conda activate scopefoundry
-pip install scopefoundry
-```
-
 ## Getting Started
 
-After installation, use the Anaconda prompt and make or navigate to `your_project_folder`, then run:
+After installation, open or navigate to `your_project_folder`, then start
+ScopeFoundry Tools:
 
 ```sh
-python -m ScopeFoundry.tools
+uv run python -m ScopeFoundry tools
 ```
 
 This will provide tools to create an initial ScopeFoundry App along with templates to develop hardware and add measurement components.
 
-Equivalently run:
+The Project Folder launcher created by ScopeFoundry Tools can also start Tools
+with the Project Folder already selected. To create or reconcile a Project
+Folder directly:
 
 ```sh
-python -m ScopeFoundry init
+uv run python -m ScopeFoundry create-project --project-folder your_project_folder
 ```
 
 [More details](https://scopefoundry.org/docs/1_getting-started/)
 
-## Analyze h5 with Jupyter
 
-With ScopeFoundry installed, you can navigate to your folder with h5 files and:
-
-```sh
-python -m ScopeFoundry ipynb
-```
-
-`analyze_with_ipynb` will generate convenience functions to load data with Python. For details [see here](https://scopefoundry.org/docs/30_tips-and-tricks/analyze-with-ipynb/).
 
 ## Recommended Folder Structure
 
 ```bash
-├── your_project_folder
-   	├── ScopeFoundryHW        # Your hardware component files
-   	   	├── company1_model1        # For each hardware
-   	   	   	├── company1_model1_hw.py        # Define a HardwareComponent class that will be integrated
-   	   	   	├── company1_model1_dev.py        # Optional: an interface class 
-   	   	   	├── company1_model1_test_app.py   # A test app for quick development
-   	   	   	├── company2_model4
-   	   	├── **
-   	├── your_fancy_microscope_app.py 			# Your actual app that you will launch
-   	├── measurements/
-   	   	├──your_measurement_1.py        # Measurement class 
-   	├── **
-   	├── ScopeFoundry        # Optional: For ScopeFoundry core developers only
+your_project_folder/
+├── pyproject.toml                    # uv project and dependency state
+├── uv.lock                           # uv dependency lock
+├── .scopefoundry/                    # Project metadata managed by ScopeFoundry
+├── .agents/
+│   └── skills/                       # Framework-synchronized and app-owned Skills
+├── ScopeFoundryHW/
+│   └── company1_model1/
+│       ├── company1_model1_hw.py
+│       ├── company1_model1_dev.py
+│       └── company1_model1_test_app.py
+├── measurements/
+│   └── your_measurement_1.py
+└── your_app/                         # Application implementation directory
+    ├── app.py                        # Generated Application entry point
+    └── app.scopefoundry              # Framework-managed Application configuration
 ```
+
+Applications are placed in subfolders of the Project Folder. ScopeFoundry Tools
+manages project-wide metadata under `.scopefoundry/`. The Application framework
+manages `app.scopefoundry`, including Application association and configuration
+information. `.agents/skills/` contains framework-synchronized Skills and may also
+contain Skills managed by the application developer.
+
+A generated Application can usually be started with:
+
+```sh
+uv run python your_app/app.py
+```
+
+Applications whose entry points differ should use the launch command provided by
+ScopeFoundry Tools.
 
 ## For ScopeFoundry Core Developers
 
-Follow the same steps as above and additionally:
+Normal applications do not need a ScopeFoundry source checkout. Core developers
+should fork the repository on [GitHub](https://github.com/ScopeFoundry/ScopeFoundry)
+and place the checkout alongside or inside the development Project Folder:
 
-1. Installation as above (although `scopefoundry` does not need to be pip-installed).
-2. Fork the repository on [GitHub](https://github.com/ScopeFoundry/ScopeFoundry) and pull it into `your_project_folder` (see folder structure above).
+```bash
+your_project_folder/
+├── ScopeFoundry/
+│   └── # ScopeFoundry framework source checkout
+├── pyproject.toml
+└── your_app/
+```
 
 Additions to ScopeFoundry are welcome. See [instructions here](https://scopefoundry.org/docs/1000_core-development/#contribute)
 
@@ -136,3 +188,18 @@ Edward S. Barnard <esbarnard@lbl.gov>
 * Alan Buckley
 * Peter Ercius
 * Mark Hager
+
+
+## Analyze h5 with Jupyter
+
+With ScopeFoundry installed, you can navigate to your folder with h5 files and:
+
+```sh
+python -m ScopeFoundry ipynb
+```
+
+`analyze_with_ipynb` will generate convenience functions to load data with Python. For details [see here](https://scopefoundry.org/docs/30_tips-and-tricks/analyze-with-ipynb/).
+
+## Documentation
+
+See <http://www.scopefoundry.org>

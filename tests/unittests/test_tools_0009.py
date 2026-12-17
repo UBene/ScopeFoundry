@@ -1,5 +1,7 @@
 import json
 import os
+import sys
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +15,7 @@ from ScopeFoundry.tools.app import ToolsApp
 from ScopeFoundry.tools.features.new_app import (
     discover_applications,
     new_app,
+    run_app_detached,
 )
 from ScopeFoundry.tools.features.project import (
     init_project_folder,
@@ -23,9 +26,12 @@ from ScopeFoundry.tools.pages.new_app import NewApp
 from ScopeFoundry.tools.pages.new_hardware import NewHardware
 from ScopeFoundry.tools.pages.new_measurement import NewMeasurement
 from ScopeFoundry.tools.pages.publish_hw import PublishHW
+from ScopeFoundry.tools.pages.recommendations import RecommendationsPage
+from ScopeFoundry.tools.pages.port_conda import PortCondaToUv
 from ScopeFoundry.tools.pages.publish_on_gh import PublishOnGH
-from ScopeFoundry.tools.pages.welcome import WelcomePage
 from ScopeFoundry.tools.pages.ipynb import IPynbPage
+from ScopeFoundry.tools.pages.create_project import CreateProject
+from ScopeFoundry.tools.pages.update_project import UpdateProject
 
 
 class Tools0009Tests(unittest.TestCase):
@@ -46,6 +52,74 @@ class Tools0009Tests(unittest.TestCase):
         self.assertIn("pass", module.read_text(encoding="utf-8"))
         saved_config = json.loads(config.read_text(encoding="utf-8"))
         self.assertEqual(saved_config["project_folder"], "..")
+
+    def test_new_app_places_scopefoundryhw_at_project_root(self):
+        new_app(self.project_folder, "demo-app")
+
+        self.assertTrue((self.project_folder / "ScopeFoundryHW").is_dir())
+        self.assertFalse(
+            (self.project_folder / "demo-app" / "ScopeFoundryHW").exists()
+        )
+
+    def test_new_app_creates_platform_launcher(self):
+        new_app(self.project_folder, "demo-app")
+
+        if os.name == "nt" or sys.platform.startswith("win"):
+            launcher = self.project_folder / ".scopefoundry" / "app.bat"
+        elif sys.platform == "darwin":
+            launcher = self.project_folder / "demo-app" / "app.command"
+        else:
+            launcher = self.project_folder / "demo-app" / "app.sh"
+
+        self.assertTrue(launcher.is_file())
+        self.assertIn("demo-app/app.py", launcher.read_text(encoding="utf-8"))
+
+    @patch("ScopeFoundry.tools.features.new_app.time.sleep")
+    @patch("ScopeFoundry.tools.features.new_app.subprocess.Popen")
+    def test_run_app_detached_starts_and_remains_running(self, popen, sleep):
+        popen.return_value.pid = 4242
+        popen.return_value.poll.return_value = None
+
+        process = run_app_detached(self.project_folder, "demo-app")
+
+        self.assertEqual(process.pid, 4242)
+        popen.assert_called_once()
+        args, kwargs = popen.call_args
+        expected_command = (
+            f'cd "{self.project_folder.resolve()}" && '
+            "uv run python -m demo_app.app"
+        )
+        self.assertEqual(args[0], expected_command)
+        self.assertTrue(kwargs["shell"])
+        self.assertEqual(kwargs["cwd"], str(self.project_folder.resolve()))
+        self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+        self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
+        self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
+        self.assertTrue(kwargs["start_new_session"])
+
+    @patch("ScopeFoundry.logged_quantity.logged_quantity.subprocess.Popen")
+    def test_logged_quantity_detached_command_preserves_all_arguments(self, popen):
+        settings = LQCollection()
+        settings.New(
+            "run",
+            str,
+            initial="cd \"/tmp/project\" && uv run python -m demo_app.app",
+            is_cmd=True,
+            cwd=str(self.project_folder),
+        )
+        lq = settings.get_lq("run")
+
+        lq.run_subprocess_detached()
+
+        popen.assert_called_once_with(
+            ["uv", "run", "python", "-m", "demo_app.app"],
+            shell=False,
+            cwd=str(Path("/tmp/project").resolve()),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
 
     def test_new_app_does_not_overwrite_existing_application(self):
         new_app(self.project_folder, "demo")
@@ -165,7 +239,7 @@ class Tools0009Tests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         start_app.assert_called_once_with(project_folder=self.project_folder)
 
-    def test_ipynb_is_separate_from_welcome_page(self):
+    def test_ipynb_is_separate_project_independent_page(self):
         application = QtWidgets.QApplication.instance()
         if application is None:
             application = QtWidgets.QApplication([])
@@ -185,15 +259,147 @@ class Tools0009Tests(unittest.TestCase):
         )
         app.settings = app_settings
 
-        welcome = WelcomePage(app)
-        welcome.setup()
         ipynb = IPynbPage(app)
         ipynb.setup()
-
-        self.assertEqual(welcome.name, "Welcome")
         self.assertEqual(ipynb.name, "ipynb")
-        self.assertNotIn("ipynb_folder", welcome.settings)
         self.assertIn("ipynb_folder", ipynb.settings)
+
+    def test_open_project_switch_rebuilds_recommendation_context_for_app(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        self.project_folder.mkdir(parents=True)
+        (self.project_folder / "pyproject.toml").write_text(
+            "[project]\nname = \"demo-project\"\n",
+            encoding="utf-8",
+        )
+        marker = self.project_folder / ".scopefoundry" / "tools.ini"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("", encoding="utf-8")
+        app.add_page(RecommendationsPage(app))
+        implementation = self.project_folder / "demo_app"
+        implementation.mkdir(parents=True)
+        entry = implementation / "app.py"
+        entry.write_text("pass", encoding="utf-8")
+
+        app.switch_mode(
+            "Open Project",
+            self.project_folder,
+            implementation_path=implementation,
+            application_entry_path=entry,
+            application_name="demo_app",
+        )
+
+        context = app.recommendation_engine.context
+        self.assertEqual(context.project_folder, self.project_folder.resolve())
+        self.assertEqual(context.implementation_path, implementation.resolve())
+        self.assertEqual(context.application_entry_path, entry.resolve())
+        self.assertEqual(context.application_name, "demo_app")
+
+    def test_recommendations_is_first_open_project_tab(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(RecommendationsPage(app))
+        app.add_page(NewApp(app))
+
+        self.project_folder.mkdir(parents=True)
+        (self.project_folder / "pyproject.toml").write_text(
+            "[project]\nname = \"demo-project\"\n",
+            encoding="utf-8",
+        )
+        marker = self.project_folder / ".scopefoundry" / "tools.ini"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("", encoding="utf-8")
+        app.apply_mode("Open Project")
+
+        self.assertEqual(app.tab_widget.tabText(0), "recommendations")
+
+    def test_open_project_includes_porting_tab(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        self.project_folder.mkdir(parents=True)
+        (self.project_folder / "pyproject.toml").write_text(
+            "[project]\nname = \"demo-project\"\n",
+            encoding="utf-8",
+        )
+        marker = self.project_folder / ".scopefoundry" / "tools.ini"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("", encoding="utf-8")
+        app.add_page(PortCondaToUv(app))
+        app.apply_mode("Open Project")
+
+        tab_names = [
+            app.tab_widget.tabText(index)
+            for index in range(app.tab_widget.count())
+        ]
+        self.assertIn("port Conda to uv", tab_names)
+
+    def test_open_project_includes_recommendations_tab(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        self.project_folder.mkdir(parents=True)
+        (self.project_folder / "pyproject.toml").write_text(
+            "[project]\nname = \"demo-project\"\n",
+            encoding="utf-8",
+        )
+        marker = self.project_folder / ".scopefoundry" / "tools.ini"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("", encoding="utf-8")
+        app.add_page(RecommendationsPage(app))
+
+        app.apply_mode("Open Project")
+
+        tab_names = [
+            app.tab_widget.tabText(index)
+            for index in range(app.tab_widget.count())
+        ]
+        self.assertIn("recommendations", tab_names)
+
+    def test_tools_modes_include_create_open_and_ipynb(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(CreateProject(app))
+        app.add_page(UpdateProject(app))
+        app.add_page(IPynbPage(app))
+
+        app.apply_mode("Create Project")
+        self.assertEqual(app.settings["mode"], "Create Project")
+        self.assertEqual(app.tab_widget.count(), 1)
+        self.assertEqual(app.tab_widget.tabText(0), "create project")
+        self.assertTrue(app.mode_actions["Create Project"].isChecked())
+        self.assertEqual(app.statusBar().currentMessage(), "Mode: Create Project")
+
+        app.apply_mode("IPYNB")
+        self.assertEqual(app.settings["mode"], "IPYNB")
+        self.assertEqual(app.tab_widget.count(), 1)
+        self.assertEqual(app.tab_widget.tabText(0), "ipynb")
+
+    def test_open_project_requires_existing_or_reconciled_project(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(NewApp(app))
+        with patch.object(app, "_missing_settings_choice", return_value="cancel"):
+            app.apply_mode("Open Project")
+
+        self.assertFalse(app.project_valid)
+        self.assertEqual(app.tab_widget.count(), 0)
 
     def test_project_folder_is_app_level_setting(self):
         application = QtWidgets.QApplication.instance()
