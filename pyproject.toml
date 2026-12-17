@@ -1,0 +1,93 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ScopeFoundry"
+version = "2.5.0.dev10"
+description = "a platform for laboratory equipment control and scientific data analysis"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Edward S. Barnard", email = "esbarnard@lbl.gov" },
+]
+dependencies = [
+  "numpy",
+  "h5py",
+  "uuid7",
+  "PyQt6",
+  "qtpy",
+  "pyqtgraph",
+  "ipython",
+  'tomli >= 2.0.0; python_version < "3.11"',
+]
+
+[project.optional-dependencies]
+all = ["qtconsole", "pyqtdarktheme", "matplotlib"]
+
+[project.urls]
+Homepage = "https://www.scopefoundry.org/"
+
+[tool.setuptools]
+include-package-data = true
+package-dir = { ScopeFoundry = "." }
+packages = [
+  "ScopeFoundry",
+  "ScopeFoundry._resources",
+  "ScopeFoundry._resources.skills",
+  "ScopeFoundry.base_app",
+  "ScopeFoundry.base_app.icons",
+  "ScopeFoundry.controlling",
+  "ScopeFoundry.controlling.pid_feedback_control_measure_docs",
+  "ScopeFoundry.controlling.ranged_optimization_docs",
+  "ScopeFoundry.data_browser",
+  "ScopeFoundry.data_browser.viewers",
+  "ScopeFoundry.data_browser.plug_ins",
+  "ScopeFoundry.dynamical_widgets",
+  "ScopeFoundry.examples",
+  "ScopeFoundry.examples.ScopeFoundryHW",
+  "ScopeFoundry.examples.ScopeFoundryHW.bsinc_noiser200",
+  "ScopeFoundry.examples.ScopeFoundryHW.simulon_xyz_stage",
+  "ScopeFoundry.examples.docs",
+  "ScopeFoundry.examples.measurements",
+  "ScopeFoundry.examples.measurements.example_2d_slowscan_measure_docs",
+  "ScopeFoundry.examples.measurements.example_3d_slowscan_measure_docs",
+  "ScopeFoundry.graphics",
+  "ScopeFoundry.graphics.zoomable_map",
+  "ScopeFoundry.h5_analyze_with_ipynb",
+  "ScopeFoundry.logged_quantity",
+  "ScopeFoundry.scanning",
+  "ScopeFoundry.sequencer",
+  "ScopeFoundry.sequencer.item_types",
+  "ScopeFoundry.sequencer.sequencer_docs",
+  "ScopeFoundry.sequencer.sweep_sequencer_docs",
+  "ScopeFoundry.sweeping",
+  "ScopeFoundry.sweeping.sweep_1D_docs",
+  "ScopeFoundry.sweeping.sweep_2D_docs",
+  "ScopeFoundry.sweeping.sweep_3D_docs",
+  "ScopeFoundry.sweeping.sweep_4D_docs",
+  "ScopeFoundry.tools",
+  "ScopeFoundry.tools.features",
+  "ScopeFoundry.tools.templates",
+  "ScopeFoundry.tools.pages",
+]
+
+[tool.setuptools.package-data]
+"ScopeFoundry._resources" = ["README.md"]
+"ScopeFoundry._resources.skills" = ["scopefoundry-components-v*/SKILL.md"]
+"*" = [
+  "*.ui",
+  "*.icns",
+  "*.ico",
+  "*.png",
+  "*.svg",
+  "*.qss",
+  "builtin_components.json",
+  "_LICENSE",
+  "*.md",
+  "*.scopefoundry",
+  "**/.gitignore",
+  "*links.json",
+]
