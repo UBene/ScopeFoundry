@@ -89,14 +89,9 @@ def extract_conda_environment(
     )
     requirements = []
     for line in conda_export.stdout.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or line == "python":
-            continue
-        parts = line.split("=")
-        if len(parts) >= 2:
-            name, version = parts[0], parts[1]
-            if name.lower() not in {"pip", "setuptools", "wheel"}:
-                requirements.append(f"{name}=={version}")
+        requirement = normalize_conda_requirement(line)
+        if requirement:
+            requirements.append(requirement)
     (snapshot / "requirements.txt").write_text(
         "\n".join(requirements) + ("\n" if requirements else ""),
         encoding="utf-8",
@@ -131,15 +126,33 @@ def export_conda_dependencies() -> List[str]:
     )
     dependencies = []
     for line in result.stdout.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or line == "python":
-            continue
-        parts = line.split("=")
-        if len(parts) >= 2:
-            name, version = parts[0], parts[1]
-            if name and name.lower() not in {"pip", "setuptools", "wheel"}:
-                dependencies.append(f"{name}=={version}")
+        requirement = normalize_conda_requirement(line)
+        if requirement:
+            dependencies.append(requirement)
     return dependencies
+
+
+def normalize_conda_requirement(line: str) -> Optional[str]:
+    line = line.strip()
+    if not line or line.startswith("#"):
+        return None
+
+    if "==" in line:
+        name = line.split("==", 1)[0].strip()
+        version = line.split("==", 1)[1].strip()
+    else:
+        parts = line.split("=")
+        name = parts[0].strip()
+        version = parts[1].strip() if len(parts) >= 2 else ""
+
+    name = name.lower().replace("_", "-")
+    if not name or name in {"python", "pip", "setuptools", "wheel"}:
+        return None
+    if not version:
+        return None
+    if any(character.isspace() for character in name):
+        return None
+    return f"{name}=={version}"
 
 
 def parse_dependency_name(requirement: str) -> str:
@@ -299,34 +312,53 @@ def port_project(
         if snapshot is not None:
             snapshot_warning = f"Advisory migration snapshot created: {snapshot}"
 
+    successful = []
+    port_warnings = []
     missing = [
         requirement for requirement in imported if requirement not in replacements
     ]
-    if missing:
-        subprocess.run(
-            ["uv", "add", *missing],
-            cwd=str(project_folder),
-            text=True,
-            capture_output=True,
-            check=True,
-        )
-    if replacements:
-        subprocess.run(
-            ["uv", "add", *replacements],
-            cwd=str(project_folder),
-            text=True,
-            capture_output=True,
-            check=True,
-        )
+    for requirement in missing + replacements:
+        try:
+            subprocess.run(
+                ["uv", "add", requirement],
+                cwd=str(project_folder),
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+        except subprocess.CalledProcessError as error:
+            detail = (error.stderr or error.stdout or "").strip()
+            if not detail:
+                detail = f"uv exited with code {error.returncode}"
+            port_warnings.append(
+                f"Could not add Conda dependency {requirement}: {detail}"
+            )
+        except OSError as error:
+            port_warnings.append(
+                f"Could not add Conda dependency {requirement}: {error}"
+            )
+        else:
+            successful.append(requirement)
 
     updated = update_project(project_folder)
     warnings = list(updated.warnings)
+    warnings.extend(port_warnings)
     if snapshot_warning:
         warnings.append(snapshot_warning)
+    successful_names = set(successful)
+    failed = [
+        requirement
+        for requirement in imported
+        if requirement not in successful_names
+    ]
+    skipped.extend(
+        f"{requirement}: uv could not add this Conda dependency"
+        for requirement in failed
+    )
 
     return CondaPortingResult(
         project_folder=project_folder,
-        imported=imported,
+        imported=successful,
         skipped=skipped,
         conflicts=conflicts,
         warnings=warnings,

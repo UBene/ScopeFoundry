@@ -279,7 +279,7 @@ def main(argv=None) -> int:
                     "update-project.",
                     file=sys.stderr,
                 )
-                return 2
+                return 1
         if conda_import == "import" and detect_conda_environment() is not None:
             conflict_decisions = prompt_conda_conflicts(project_folder)
 
