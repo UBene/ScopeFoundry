@@ -1,5 +1,6 @@
 import subprocess
 import shutil
+import re
 from datetime import datetime
 
 from dataclasses import dataclass, field
@@ -50,6 +51,42 @@ def uv_available() -> bool:
     return shutil.which("uv") is not None
 
 
+def ensure_uv_project_name(project_folder: Path) -> None:
+    project_folder = project_folder.expanduser().resolve()
+    manifest = project_folder / "pyproject.toml"
+    if not manifest.is_file():
+        return
+
+    text = manifest.read_text(encoding="utf-8")
+    try:
+        data = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, OSError):
+        return
+
+    project = data.get("project")
+    if not isinstance(project, dict):
+        return
+    name = str(project.get("name", "")).strip()
+    if name and name.lower() != "scopefoundry":
+        return
+
+    if re.search(r'(?m)^name\s*=', text):
+        updated = re.sub(
+            r'(?m)^name\s*=.*$',
+            'name = "my_scopefoundry"',
+            text,
+            count=1,
+        )
+    else:
+        updated = re.sub(
+            r'(?m)^(\[project\]\s*)$',
+            r'\1\nname = "my_scopefoundry"',
+            text,
+            count=1,
+        )
+    manifest.write_text(updated, encoding="utf-8")
+
+
 def _init_uv(project_folder: Path, python: str) -> bool:
     project_folder = project_folder.expanduser().resolve()
     git_available = shutil.which("git") is not None
@@ -71,6 +108,7 @@ def _init_uv(project_folder: Path, python: str) -> bool:
         ],
         project_folder,
     )
+    ensure_uv_project_name(project_folder)
     _run(["uv", "venv", "--python", python], project_folder)
     return git_available
 
@@ -209,6 +247,7 @@ def create_project(
 ) -> InstallerResult:
     project_folder = project_folder.expanduser().resolve()
     project_folder.mkdir(parents=True, exist_ok=True)
+    ensure_uv_project_name(project_folder)
     if not uv_available():
         raise RuntimeError(
             "uv is required; install uv before creating a Project Folder"
@@ -301,6 +340,7 @@ def update_project(
     project_folder = project_folder.expanduser().resolve()
     if not project_folder.is_dir():
         raise ValueError(f"Project Folder does not exist: {project_folder}")
+    ensure_uv_project_name(project_folder)
     if not uv_available():
         raise RuntimeError(
             "uv is required; install uv before updating a Project Folder"
