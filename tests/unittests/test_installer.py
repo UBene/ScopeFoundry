@@ -496,6 +496,44 @@ class TestInstaller(unittest.TestCase):
             self.assertNotIn(" uv remove ", text)
             self.assertNotIn(" uv sync ", text)
 
+    def test_windows_installer_is_thin_and_offers_optional_vscode(self):
+        repository = Path(__file__).resolve().parents[2]
+        iss = (repository / "uv_installers" / "scopefoundry.iss").read_text(
+            encoding="utf-8",
+        )
+
+        self.assertNotIn("Source: \"staging", iss)
+        self.assertNotIn("ScopeFoundry\\uv_installers", iss)
+        self.assertIn("Name: \"vscode\"", iss)
+        self.assertIn("Source: \"install_windows.bat\"", iss)
+        self.assertIn("GetInstallVSCode", iss)
+
+    def test_windows_installer_prerequisites_and_launch_are_versioned(self):
+        repository = Path(__file__).resolve().parents[2]
+        bat = (repository / "uv_installers" / "install_windows.bat").read_text(
+            encoding="utf-8",
+        )
+
+        self.assertIn("astral.sh/uv/install.ps1", bat)
+        self.assertIn("uv.exe", bat)
+        self.assertIn("python install 3.14", bat)
+        self.assertIn("/InstallVSCode", bat)
+        self.assertIn("Microsoft.VisualStudioCode", bat)
+        self.assertIn("ScopeFoundry==$version", bat)
+        self.assertIn("python -m ScopeFoundry tools", bat)
+
+    def test_windows_build_workflows_do_not_stage_repository(self):
+        repository = Path(__file__).resolve().parents[2]
+        workflows = (
+            repository / ".github" / "workflows" / "build-windows-installer.yml",
+            repository / ".github" / "workflows" / "release.yml",
+        )
+
+        for workflow in workflows:
+            text = workflow.read_text(encoding="utf-8")
+            self.assertNotIn("Stage installer files", text)
+            self.assertNotIn("uv_installers/staging", text)
+
 
 if __name__ == "__main__":
     unittest.main()

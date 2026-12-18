@@ -7,9 +7,8 @@
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=trovatello-lab
-DefaultDirName={autopf}\{#AppName}
+DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
-UninstallDisplayIcon={app}\ScopeFoundry\uv_installers\install_windows.bat
 OutputDir=..\dist
 OutputBaseFilename=ScopeFoundry-Setup-{#AppVersion}
 Compression=lzma2
@@ -19,10 +18,23 @@ PrivilegesRequired=lowest
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Tasks]
+Name: "vscode"; Description: "Install Visual Studio Code (optional)"
+
 [Files]
-Source: "staging\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs sortfilesbyname
+Source: "install_windows.bat"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Run]
-Filename: "{app}\ScopeFoundry\uv_installers\install_windows.bat"; \
-  Description: "Install uv prerequisites and launch ScopeFoundry Tools"; \
+Filename: "{tmp}\install_windows.bat"; \
+  Parameters: "{#AppVersion} {code:GetInstallVSCode}"; \
+  Description: "Install uv and Python prerequisites and launch ScopeFoundry Tools"; \
   Flags: postinstall shellexec skipifsilent
+
+[Code]
+function GetInstallVSCode(Default: String): String;
+begin
+  if WizardIsTaskSelected('vscode') then
+    Result := '/InstallVSCode'
+  else
+    Result := '';
+end;

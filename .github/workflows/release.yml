@@ -115,26 +115,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - name: Stage installer files
-        shell: pwsh
-        run: |
-          $excludeNames = @(".git", ".github", "build", "dist", ".pytest_cache", "uv_installers")
-          $staging = "uv_installers/staging"
-          $package = Join-Path $staging "ScopeFoundry"
-          Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $package | Out-Null
-          Get-ChildItem -Force -Path "." | Where-Object {
-            $_.Name -notin $excludeNames
-          } | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination $package -Recurse -Force
-          }
-          $packageUvInstallers = Join-Path $package "uv_installers"
-          New-Item -ItemType Directory -Force -Path $packageUvInstallers | Out-Null
-          Get-ChildItem -Force -Path "uv_installers" | Where-Object {
-            $_.Name -ne "staging"
-          } | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination $packageUvInstallers -Recurse -Force
-          }
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
