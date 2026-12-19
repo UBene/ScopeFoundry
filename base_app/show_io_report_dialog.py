@@ -94,14 +94,12 @@ class _ConflictTable(QtWidgets.QTableWidget):
 
 def get_ignored_missing_settings(app) -> List[str]:
     """paths that are never reported as missing, remembered in the .scopefoundry file"""
-    ignored = app.load_microscope_config().get("ignored_missing_settings", [])
-    return ignored if isinstance(ignored, list) else []
+    return app.configuration_handler.get_ignored_missing_settings()
 
 
 def get_setting_path_mappings(app) -> Dict[str, str]:
     """old path -> new path, remembered in the .scopefoundry file"""
-    mappings = app.load_microscope_config().get("setting_path_mappings", {})
-    return mappings if isinstance(mappings, dict) else {}
+    return app.configuration_handler.get_setting_path_mappings()
 
 
 def resolve_missing_settings(
@@ -128,16 +126,16 @@ def resolve_missing_settings(
     # stored mappings/ignores first, then re-added according to its option
     ignore_always = [o for o, (opt, _t) in actions.items() if opt == IGNORE_ALWAYS]
     if actions:
-        config = app.load_microscope_config()
-        mappings = config.get("setting_path_mappings", {})
-        if not isinstance(mappings, dict):
-            mappings = {}
+        mappings = app.configuration_handler.get_setting_path_mappings()
         mappings = {k: v for k, v in mappings.items() if k not in actions}
         mappings.update(targets)
-        config["setting_path_mappings"] = mappings
         ignored = [p for p in get_ignored_missing_settings(app) if p not in actions]
-        config["ignored_missing_settings"] = ignored + ignore_always
-        app.save_microscope_config(config)
+        app.configuration_handler.update_config_values(
+            {
+                "setting_path_mappings": mappings,
+                "ignored_missing_settings": ignored + ignore_always,
+            }
+        )
     app.log.info(f"resolved {len(actions)} missing settings of {fname}")
 
 
