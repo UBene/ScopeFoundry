@@ -427,6 +427,34 @@ class QSearchableComboBox(QtWidgets.QComboBox):
             self.completer().popup().hide()
 
 
+class StatusQLabel(QtWidgets.QLabel):
+    """A QLabel that can display status messages."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.MinimumExpanding,
+            QtWidgets.QSizePolicy.Policy.MinimumExpanding,
+        )
+        self.setMinimumSize(1, 1)
+        self.setWordWrap(True)
+        self.setAlignment(
+            QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop
+        )
+        self.setText(text)
+
+    def setText(self, text):
+        if str(text).lower().startswith("error:"):
+            super().setText(text.lstrip("error:").strip())
+            self.setStyleSheet("color: red")
+        elif str(text).lower().startswith("success:"):
+            super().setText(text.lstrip("success:").strip())
+            self.setStyleSheet("color: green")
+        else:
+            super().setText(text)
+            self.setStyleSheet("")
+
+
 if __name__ == "__main__":
     import sys
 
