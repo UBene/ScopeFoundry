@@ -22,8 +22,8 @@ Prepare a release with:
 # Set project.version in pyproject.toml to the exact PEP 440 version.
 git add pyproject.toml
 git commit -m "Prepare release 2.5.0"
-git tag -a v2.5.0 -m "ScopeFoundry 2.5.0"
-git push origin main
+git tag -a v2.5.0
+git push origin master
 git push origin v2.5.0
 ```
 
