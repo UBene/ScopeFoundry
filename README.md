@@ -1,122 +1,120 @@
-ScopeFoundry
-============
+# ScopeFoundry
 
 A Python platform for controlling custom laboratory experiments.
 
 <http://www.scopefoundry.org>
 
-Requirements
-------------
+## Python Requirements
 
-* Python 3.8+ (Currently tested with 3.10, 3.13, 3.14)
-* qtpy with any Qt-binding: PyQt6, PySide6
-* NumPy 1.24+
-* PyQtGraph
-* h5py
+* Currently tested with Python 3.10, 3.13, and 3.14.
+* Python 3.14 is recommended for new projects.
 
 _Optional:_
 
 * qtconsole
-* pyqtdarktheme
+* pyqtdarktheme (for dark mode on windows 10 or lower)
+* matplotlib
 
-Documentation
--------------
+## Installation
 
-See <http://www.scopefoundry.org>
-
-Installation
-------------
-
-#### If you have all the requirements
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then
+install Python 3.14:
 
 ```sh
-pip install scopefoundry
+uv python install 3.14
 ```
 
-#### From scratch
-
-1. Download and install the [Miniconda](https://www.anaconda.com/download/success) Python distribution.
-2. Create an environment with the required dependencies. In the `anaconda(3) prompt`, run:
-    ```sh
-    conda create -n scopefoundry python=3.13
-    ```
-    ```sh
-    conda activate scopefoundry
-    ```
-3. To install `scopefoundry`:
-    ```sh
-    pip install pyqt6 qtconsole pyqtdarktheme matplotlib scopefoundry
-    ```
-
-    *`qtconsole`, `matplotlib`, and `pyqtdarktheme` are optional.*
-
-
-#### Upgrade
+Start ScopeFoundry Tools:
 
 ```sh
-# conda activate scopefoundry
-pip install --upgrade scopefoundry
+uv run --python 3.14 --with ScopeFoundry python -m ScopeFoundry tools
 ```
 
-If you have a folder named `ScopeFoundry` in `your_project_folder`, you are a *core developer* and can either pull from [GitHub](https://github.com/ScopeFoundry/) *or* rename the `ScopeFoundry` to `ScopeFoundryArchive` and:
+Create a new uv-managed Project Folder and Application. With no options, this
+creates `~/my_scopefoundry/my_app/app.py`:
 
 ```sh
-# conda activate scopefoundry
-pip install scopefoundry
+uv run --python 3.14 --with ScopeFoundry python -m ScopeFoundry create-project
 ```
 
-## Getting Started
-
-After installation, use the Anaconda prompt and make or navigate to `your_project_folder`, then run:
+Update an existing Project Folder:
 
 ```sh
-python -m ScopeFoundry.tools
+uv run --with ScopeFoundry python -m ScopeFoundry update-project \
+  --project-folder your_project_folder
 ```
 
-This will provide tools to create an initial ScopeFoundry App along with templates to develop hardware and add measurement components.
+Visual Studio Code and Git are optional. ScopeFoundry Tools also provides
+project creation and update operations through its interface.
 
-Equivalently run:
+## Manual migration from Conda
+
+ScopeFoundry does not migrate Conda environments automatically. Back up the
+complete Project Folder, export the environment for review, create the uv
+project, and add dependencies explicitly:
 
 ```sh
-python -m ScopeFoundry init
+conda env export --from-history --no-builds > environment.yml
+conda list --export > conda-requirements.txt
+uv init --bare --python 3.14 --no-readme --vcs git
+uv add ScopeFoundry
+uv sync
 ```
 
-[More details](https://scopefoundry.org/docs/1_getting-started/)
+Review `pyproject.toml` and `uv.lock`, then run and test representative
+applications and hardware. Keep the backup until migration is verified.
 
-## Analyze h5 with Jupyter
 
-With ScopeFoundry installed, you can navigate to your folder with h5 files and:
-
-```sh
-python -m ScopeFoundry ipynb
-```
-
-`analyze_with_ipynb` will generate convenience functions to load data with Python. For details [see here](https://scopefoundry.org/docs/30_tips-and-tricks/analyze-with-ipynb/).
 
 ## Recommended Folder Structure
 
 ```bash
-├── your_project_folder
-   	├── ScopeFoundryHW        # Your hardware component files
-   	   	├── company1_model1        # For each hardware
-   	   	   	├── company1_model1_hw.py        # Define a HardwareComponent class that will be integrated
-   	   	   	├── company1_model1_dev.py        # Optional: an interface class 
-   	   	   	├── company1_model1_test_app.py   # A test app for quick development
-   	   	   	├── company2_model4
-   	   	├── **
-   	├── your_fancy_microscope_app.py 			# Your actual app that you will launch
-   	├── measurements/
-   	   	├──your_measurement_1.py        # Measurement class 
-   	├── **
-   	├── ScopeFoundry        # Optional: For ScopeFoundry core developers only
+your_project_folder/
+├── pyproject.toml                    # uv project and dependency state
+├── uv.lock                           # uv dependency lock
+├── .scopefoundry/                    # Project metadata managed by ScopeFoundry
+├── .agents/
+│   └── skills/                       # Framework-synchronized and app-owned Skills
+├── ScopeFoundryHW/
+│   └── company1_model1/
+│       ├── company1_model1_hw.py
+│       ├── company1_model1_dev.py
+│       └── company1_model1_test_app.py
+├── measurements/
+│   └── your_measurement_1.py
+└── your_app/                         # Application implementation directory
+    ├── app.py                        # Generated Application entry point
+    └── app.scopefoundry              # Framework-managed Application configuration
 ```
+
+Applications are placed in subfolders of the Project Folder. ScopeFoundry Tools
+manages project-wide metadata under `.scopefoundry/`. The Application framework
+manages `app.scopefoundry`, including Application association and configuration
+information. `.agents/skills/` contains framework-synchronized Skills and may also
+contain Skills managed by the application developer.
+
+A generated Application can usually be started with:
+
+```sh
+uv run python your_app/app.py
+```
+
+Applications whose entry points differ should use the launch command provided by
+ScopeFoundry Tools.
 
 ## For ScopeFoundry Core Developers
 
-Follow the same steps as above and additionally:
+Normal applications do not need a ScopeFoundry source checkout. Core developers
+should fork the repository on [GitHub](https://github.com/ScopeFoundry/ScopeFoundry)
+and place the checkout alongside or inside the development Project Folder:
 
-1. Installation as above (although `scopefoundry` does not need to be pip-installed).
-2. Fork the repository on [GitHub](https://github.com/ScopeFoundry/ScopeFoundry) and pull it into `your_project_folder` (see folder structure above).
+```bash
+your_project_folder/
+├── ScopeFoundry/
+│   └── # ScopeFoundry framework source checkout
+├── pyproject.toml
+└── your_app/
+```
 
 Additions to ScopeFoundry are welcome. See [instructions here](https://scopefoundry.org/docs/1000_core-development/#contribute)
 
@@ -136,3 +134,18 @@ Edward S. Barnard <esbarnard@lbl.gov>
 * Alan Buckley
 * Peter Ercius
 * Mark Hager
+
+
+## Analyze h5 with Jupyter
+
+With ScopeFoundry installed, you can navigate to your folder with h5 files and:
+
+```sh
+python -m ScopeFoundry ipynb
+```
+
+`analyze_with_ipynb` will generate convenience functions to load data with Python. For details [see here](https://scopefoundry.org/docs/30_tips-and-tricks/analyze-with-ipynb/).
+
+## Documentation
+
+See <http://www.scopefoundry.org>

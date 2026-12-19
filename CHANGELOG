@@ -1,3 +1,25 @@
+ScopeFoundry 2.5.0 2026-12-17
+
+	* Features added:
+		- [ScopeFoundry Tools] expanded project-folder management for creating and updating Project Folders, applications, hardware, measurements, notebooks, publishing, environments, and project-wide configuration.
+		- [recommendations] added application recommendations with a dedicated Tools page and extensive recommendation tests.
+		- [skills] added synchronized, versioned framework Skills for applications and Tools.
+		- [project setup] made uv the primary Project Folder environment workflow, with default home-directory creation and manual Conda-to-uv migration guidance.
+		- [Tools UI] added a preference-style mode list, Project Management mode, application-menu launch links for project tools, and configurable excluded settings persistence.
+		- [profiles/history] replaced profile and state-history internals with public ports and adapter APIs, an updated profile editor, and a testable state-history manager. Implements #89.
+
+	* Fixes:
+		- [compatibility] updated deprecated NumPy array handling, removed deprecated raster-scan syntax, and made type hints compatible with Python 3.8.
+		- [logged_quantity] improved relative file handling, file-list support, and detached run stability.
+		- [sequencer] corrected iteration behavior and made iteration handling more consistent.
+		- [examples/testing] removed obsolete example settings and sweep data and expanded coverage for profiles, state history, Skills, Tools, recommendations, and dynamic components.
+		- [testing] fixed Issue #92, added headless/offscreen Qt support and expanded coverage for profiles, state history, Skill synchronization, Tools, recommendations, and dynamic components.
+
+	* Architecture and packaging:
+		- [pyproject.toml] replaced setup.py packaging with modern pyproject.toml metadata and package discovery, including package-data for UI, icons, documentation, templates, and Skills.
+		- [documentation] added a glossary and ADRs covering dynamic components, profile/history ports and adapters, packaging, headless testing, Skills, project associations, ScopeFoundry Tools, application recommendations, uv project setup, and manual Conda migration guidance.
+
+
 ScopeFoundry 2.4.0 2026-12-03
 
 	* Features added:
