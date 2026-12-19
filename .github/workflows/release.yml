@@ -127,7 +127,7 @@ jobs:
             echo "already_published=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Download Python distributions
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: python-package-distributions
           path: dist/python
@@ -143,7 +143,7 @@ jobs:
           mkdir -p release-assets
           cp dist/python/*.whl dist/python/*.tar.gz release-assets/
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: ScopeFoundry ${{ needs.validate.outputs.version }}
           prerelease: ${{ needs.validate.outputs.prerelease }}
