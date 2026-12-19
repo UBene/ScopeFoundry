@@ -44,7 +44,17 @@ class App(BaseMicroscopeApp):
 class GetSettingsTest(unittest.TestCase):
 
     def setUp(self):
-        self.app = App([])
+        self.working_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.working_dir.cleanup)
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=Path(self.working_dir.name) / "get_settings_app.py",
+        ):
+            self.app = App(
+                [],
+                headless=True,
+                working_dir=Path(self.working_dir.name),
+            )
         self.addCleanup(close_app_widgets, self.app)
         self.hw = self.app.hw
 

@@ -1,6 +1,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -45,17 +46,54 @@ class SettingsIOTest(unittest.TestCase):
             "ScopeFoundry.base_app.base_microscope_app.get_child_file",
             return_value=Path(self._app_implementation_dir.name) / "t.py",
         ):
-            self.app = BaseMicroscopeApp([])
+            self.app = BaseMicroscopeApp(
+                [],
+                headless=True,
+                working_dir=Path(self._app_implementation_dir.name),
+            )
         self.addCleanup(close_app_widgets, self.app)
         self.app.microscope_config_path = (
             Path(self._app_implementation_dir.name) / "t.scopefoundry"
         )
+        self.app.configuration_handler.set_setting_path_mappings({})
+        self.app.configuration_handler.set_ignored_missing_settings([])
         self.ms = self.app.add_measurement(Measure1(self.app))
         self.hw = self.app.add_hardware(Hardware1(self.app))
         self.root = Path(__file__).parent
 
         self.mms = self.ms.settings
         self.hws = self.hw.settings
+
+    def test_granular_headless_kwargs(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            working_dir = Path(temp_dir)
+            with patch(
+                "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+                return_value=working_dir / "headless_app.py",
+            ):
+                app = BaseMicroscopeApp(
+                    [],
+                    working_dir=working_dir,
+                    enable_console=False,
+                    confirm_close=False,
+                    enable_html_handler=False,
+                )
+            self.addCleanup(close_app_widgets, app)
+
+            self.assertEqual(app.working_dir, working_dir.resolve())
+            self.assertFalse(app.enable_console)
+            self.assertFalse(app.enable_html_handler)
+            self.assertIsNone(app._html_handler)
+            self.assertFalse(app._confirm_close)
+            self.assertTrue((working_dir / "data").is_dir())
+            self.assertTrue((working_dir / "log").is_dir())
+
+    def test_missing_scopefoundry_config_is_created_with_defaults(self):
+        config = json.loads(self.app.microscope_config_path.read_text(encoding="utf-8"))
+        self.assertIn("skip_protected_settings", config)
+        self.assertIn("settings_loading_reporting", config)
+        self.assertIn("ignored_missing_settings", config)
+
 
     def test_initial_value_set(self):
         self.assertEqual(self.mms["string"], "0")

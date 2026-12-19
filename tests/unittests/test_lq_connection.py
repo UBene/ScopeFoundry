@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 from ScopeFoundry import BaseApp
 from ScopeFoundry.logged_quantity.array_lq import ArrayLQ
 from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
@@ -8,8 +10,8 @@ class LQConnectionTestApp(BaseApp):
 
     name = "LQConnectionTestApp"
 
-    def __init__(self, argv):
-        BaseApp.__init__(self, argv)
+    def __init__(self, argv, **kwargs):
+        BaseApp.__init__(self, argv, **kwargs)
 
         lq0 = self.settings.New("lq0", dtype=float, ro=False, initial=5)
         lq1 = self.settings.New("lq1", dtype=float, ro=False, initial=5)
@@ -87,7 +89,13 @@ class LQConnectionTestApp(BaseApp):
 class LQConnectionTest(unittest.TestCase):
 
     def setUp(self):
-        self.app = LQConnectionTestApp([])
+        self.working_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.working_dir.cleanup)
+        self.app = LQConnectionTestApp(
+            [],
+            headless=True,
+            working_dir=Path(self.working_dir.name),
+        )
         self.addCleanup(close_app_widgets, self.app)
 
     def test_connect_to_lq(self):

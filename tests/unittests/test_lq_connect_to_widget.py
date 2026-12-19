@@ -11,7 +11,7 @@ from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 class LQConnectToWidgetTest(unittest.TestCase):
 
     def setUp(self):
-        self.app = app = BaseApp([])
+        self.app = app = BaseApp([], headless=True)
         self.addCleanup(close_app_widgets, self.app)
         self.settings = app.settings
         self.str = self.settings.New("str", str, initial="0")
