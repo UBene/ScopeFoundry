@@ -1,0 +1,20 @@
+{
+  "skip_protected_settings": true,
+  "settings_loading_reporting": "moderate",
+  "startup_profile": "",
+  "dynamic_components": [
+    {
+      "source": "builtin",
+      "module": "ScopeFoundry.h5_analyze_with_ipynb.ipynb_analysis_measure",
+      "class_name": "IpynbAnalysisMeasurement",
+      "kind": "measurement",
+      "measurement_options": {
+        "initially_hidden": true,
+        "unhide_on_connection": null
+      }
+    }
+  ],
+  "ignored_missing_settings": [],
+  "setting_path_mappings": {},
+  "project_folder": "$PROJECT_FOLDER"
+}

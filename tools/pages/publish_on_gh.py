@@ -1,6 +1,7 @@
 import os
 import sys
 import webbrowser
+from pathlib import Path
 
 from qtpy.QtWidgets import (
     QApplication,
@@ -24,8 +25,14 @@ class PublishOnGH(Page):
 
     def setup(self) -> None:
         self.name = "publish on gh"
+        project_folder = Path(
+            self.app.settings["project folder"]
+        ).expanduser().resolve()
         self.settings.new_file(
-            "ScopeFoundryHW_dir", str, initial="/ScopeFoundryHW", is_dir=True
+            "ScopeFoundryHW_dir",
+            initial=str(project_folder / "ScopeFoundryHW"),
+            is_dir=True,
+            relative_to=project_folder,
         )
         self.settings.New("gh_username", str, initial="ubene")
         self.settings.New("message", str, initial="Initial commit")
@@ -38,6 +45,12 @@ class PublishOnGH(Page):
         )
 
     def setup_figure(self):
+        hardware_settings = self.app.pages["new hardware"].settings
+        self.settings.get_lq("ScopeFoundryHW_dir").connect_lq_math(
+            (hardware_settings.get_lq("ScopeFoundryHW_dir"),),
+            lambda value: value,
+            reverse_func=lambda value: (value,),
+        )
         self.ui = FolderListWidget(self.settings)
 
 
@@ -50,7 +63,9 @@ class FolderListWidget(QWidget):
 
     @property
     def parent_dir(self):
-        return self.settings["ScopeFoundryHW_dir"]
+        return str(
+            self.settings.get_lq("ScopeFoundryHW_dir").resolve_path()
+        )
 
     def __init__(self, settings: LQCollection):
         super().__init__()
@@ -94,7 +109,7 @@ class FolderListWidget(QWidget):
         # Connect buttons
         self.instructions_button.clicked.connect(self.open_instructions)
         self.settings.get_lq("ScopeFoundryHW_dir").add_listener(
-            self.populate_available_list
+            self.folder_changed
         )
         self.move_to_selected_button.clicked.connect(self.move_to_selected)
         self.move_to_available_button.clicked.connect(self.move_to_available)
@@ -118,6 +133,10 @@ class FolderListWidget(QWidget):
         self.setLayout(layout)
         self.setWindowTitle("Publish HW layout")
 
+        self.populate_available_list()
+
+    def folder_changed(self):
+        self.clear_lists()
         self.populate_available_list()
 
     def populate_available_list(self):
@@ -182,9 +201,6 @@ class FolderListWidget(QWidget):
         )
         if folder:
             self.settings["ScopeFoundryHW_dir"] = folder
-            self.current_dir_widget.setText(f"Current Directory: {self.parent_dir}")
-            self.clear_lists()
-            self.populate_available_list()
 
     def clear_lists(self):
         """Clears both lists."""
@@ -196,7 +212,7 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
 
     settings = LQCollection()
-    settings.new_file("ScopeFoundryHW_dir", initial="/ScopeFoundryHW", is_dir=True)
+    settings.new_file("ScopeFoundryHW_dir", initial=os.getcwd(), is_dir=True)
     settings.New("gh_username", str, initial="ubene")
     settings.New("message", str, initial="Initial commit")
     settings.New(

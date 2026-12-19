@@ -26,6 +26,14 @@ class Page:
     def setup_figure(self):
         self.ui = QtWidgets.QWidget()
         self.layout = QtWidgets.QFormLayout(self.ui)
+        self.layout.setContentsMargins(0, 0, 0, 0)
+        self.layout.setFieldGrowthPolicy(
+            QtWidgets.QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow
+        )
+        self.ui.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
         if not self.procedure:
             add_to_layout(self.settings, self.layout)
             add_to_layout(self.operations, self.layout)

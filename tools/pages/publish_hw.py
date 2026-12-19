@@ -1,13 +1,10 @@
 import os
-import webbrowser
 from pathlib import Path
-
+import webbrowser
 from qtpy.QtWidgets import (
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QListWidget,
-    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -17,19 +14,6 @@ from ScopeFoundry.tools.features.publish_hw import publish_hw
 from ScopeFoundry.tools.page import Page
 
 
-def is_folder_in_path(folder_name: str, path: Path) -> bool:
-    return (path / folder_name).is_dir()
-
-
-def make_hw_location_guess():
-    root = Path.cwd()
-    if is_folder_in_path("ScopeFoundryHW", root.parent):
-        return str(root.parent / "ScopeFoundryHW")
-    elif is_folder_in_path("ScopeFoundryHW", root):
-        return str(root / "ScopeFoundryHW")
-    return str(root)
-
-
 class PublishHW(Page):
 
     name = "publish on gh"
@@ -37,10 +21,13 @@ class PublishHW(Page):
     def setup(self) -> None:
         self.name = "publish HW on GitHub"
 
-        self.settings.new_file(
+        self.settings.New(
             "ScopeFoundryHW_dir",
-            initial=make_hw_location_guess(),
             is_dir=True,
+            dtype="file",
+            relative_to=Path(self.app.settings["project folder"])
+            .expanduser()
+            .resolve(),
         )
         self.settings.New("gh_username", str, initial="ubene")
         self.settings.New("message", str, initial="Initial commit")
@@ -53,6 +40,12 @@ class PublishHW(Page):
         )
 
     def setup_figure(self):
+        hardware_settings = self.app.pages["new hardware"].settings
+        self.settings.get_lq("ScopeFoundryHW_dir").connect_lq_math(
+            (hardware_settings.get_lq("ScopeFoundryHW_dir"),),
+            lambda value: value,
+            reverse_func=lambda value: (value,),
+        )
         self.ui = FolderListWidget(self.settings)
 
 
@@ -67,7 +60,9 @@ class FolderListWidget(QWidget):
 
     @property
     def parent_dir(self):
-        return self.settings["ScopeFoundryHW_dir"]
+        return str(
+            self.settings.get_lq("ScopeFoundryHW_dir").resolve_path()
+        )
 
     def __init__(self, settings: LQCollection):
         super().__init__()
@@ -81,9 +76,7 @@ class FolderListWidget(QWidget):
         self.current_dir_widget = self.settings.get_lq(
             "ScopeFoundryHW_dir"
         ).new_default_widget()
-        # self.select_folder_button = QPushButton("Select ScopeFoundryHW Folder")
         root_layout.addWidget(self.current_dir_widget)
-        # root_layout.addWidget(self.select_folder_button)
 
         # list layout
         self.available_label = QLabel("Available HWs")
@@ -110,9 +103,7 @@ class FolderListWidget(QWidget):
 
         # Connect buttons
         self.instructions_button.clicked.connect(self.open_instructions)
-        self.settings.get_lq("ScopeFoundryHW_dir").add_listener(
-            self.populate_available_list
-        )
+        self.settings.get_lq("ScopeFoundryHW_dir").add_listener(self.folder_changed)
         self.move_to_selected_button.clicked.connect(self.move_to_selected)
         self.move_to_available_button.clicked.connect(self.move_to_available)
         self.publish_button.clicked.connect(self.publish_selected)
@@ -137,13 +128,14 @@ class FolderListWidget(QWidget):
 
         self.populate_available_list()
 
+    def folder_changed(self):
+        self.clear_lists()
+        self.populate_available_list()
+
     def populate_available_list(self):
         """Populates the available list with subfolders in the parent directory."""
         self.available_list.clear()
         if not os.path.isdir(self.parent_dir):
-            QMessageBox.critical(
-                self, "Error", f"{self.parent_dir} is not a valid directory."
-            )
             return
 
         for subfolder in os.listdir(self.parent_dir):
@@ -191,17 +183,6 @@ class FolderListWidget(QWidget):
     def open_instructions(self):
         """Opens the instructions webpage in the default browser."""
         webbrowser.open(INSTRUCTIONS_URL)
-
-    def select_folder(self):
-        """Opens a dialog to select a folder and updates the parent directory."""
-        folder = QFileDialog.getExistingDirectory(
-            self, "Select Folder", self.parent_dir
-        )
-        if folder:
-            self.settings["ScopeFoundryHW_dir"] = folder
-            self.current_dir_widget.setText(f"Current Directory: {self.parent_dir}")
-            self.clear_lists()
-            self.populate_available_list()
 
     def clear_lists(self):
         """Clears both lists."""
