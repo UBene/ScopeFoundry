@@ -6,6 +6,7 @@ from ScopeFoundry.tools.features.project_management import create_project
 from ScopeFoundry.tools.features.new_app import run_app_detached
 from ScopeFoundry.tools.page import Page
 from ScopeFoundry.widgets import StatusQLabel
+from ScopeFoundry.tools.pages.update_project import SOURCE_DESCRIPTION
 
 
 class CreateProject(Page):
@@ -19,6 +20,12 @@ class CreateProject(Page):
         )
         self.settings.New("application name", str, initial="my_app")
         self.settings.New("python", str, initial="3.14")
+        self.settings.New(
+            "source",
+            str,
+            initial="official-latest",
+            description=SOURCE_DESCRIPTION,
+        )
         self.settings.New(
             "status",
             str,
@@ -41,6 +48,8 @@ class CreateProject(Page):
             "application name",
             "Specify the Python version for the project",
             "python",
+            "Select the ScopeFoundry source",
+            "source",
             "create project",
             "status",
             "To open the app",
@@ -52,9 +61,7 @@ class CreateProject(Page):
         self.layout = QtWidgets.QFormLayout(self.ui)
 
         project_folder_lq = self.settings.get_lq("project folder")
-        self.project_folder_widget = QtWidgets.QLineEdit(
-            str(project_folder_lq.val)
-        )
+        self.project_folder_widget = QtWidgets.QLineEdit(str(project_folder_lq.val))
         self.project_folder_widget.textChanged.connect(
             lambda text: project_folder_lq.update_value(text, _from_ui=True)
         )
@@ -79,6 +86,10 @@ class CreateProject(Page):
         self.layout.addRow(
             "python",
             self.settings.get_lq("python").new_default_widget(),
+        )
+        self.layout.addRow(
+            "source",
+            self.settings.get_lq("source").new_default_widget(),
         )
         self.layout.addRow(
             "create project",
@@ -120,14 +131,14 @@ class CreateProject(Page):
                 project_folder,
                 app_name,
                 python=str(self.settings["python"]),
+                source=str(self.settings["source"]).strip(),
             )
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             self.settings["status"] = f"Project creation failed: {error}"
             return
         module_name = app_name.replace("-", "_")
         run_command = (
-            f'cd "{result.project_folder}" && '
-            f"uv run python -m {module_name}.app"
+            f'cd "{result.project_folder}" && ' f"uv run python -m {module_name}.app"
         )
         self.settings["run"] = run_command
         self.settings.get_lq("run").cwd = str(result.project_folder)

@@ -85,10 +85,7 @@ def create_app_launcher(project_folder: Path, app_name: str) -> Path:
 def run_app_detached(project_folder: Path, app_name: str) -> subprocess.Popen:
     project_folder = project_folder.expanduser().resolve()
     module_name = app_name.replace("-", "_")
-    command = (
-        f'cd "{project_folder}" && '
-        f"uv run python -m {module_name}.app"
-    )
+    command = f'cd "{project_folder}" && uv run python -m {module_name}.app'
     process = subprocess.Popen(
         command,
         shell=True,
@@ -158,7 +155,7 @@ def new_app(
     )
     create_app_launcher(project_folder, app_name)
 
-    launch_command = f"uv run python {app_name}/app.py"
+    launch_command = f'cd "{project_folder}" && uv run python -m {app_name}.app'
     return launch_command
 
 

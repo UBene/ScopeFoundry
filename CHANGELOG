@@ -5,6 +5,7 @@ ScopeFoundry 2.5.0 2026-12-17
 		- [recommendations] added application recommendations with a dedicated Tools page and extensive recommendation tests.
 		- [skills] added synchronized, versioned framework Skills for applications and Tools.
 		- [project setup] made uv the primary Project Folder environment workflow, with default home-directory creation and manual Conda-to-uv migration guidance.
+		- [project source] added a `source` option for project creation/update, supporting `official-latest`, pinned PyPI release tags such as `v2.5.0`, or Git repositories and tags/branches/commits.
 		- [Tools UI] added a preference-style mode list, Project Management mode, application-menu launch links for project tools, and configurable excluded settings persistence.
 		- [profiles/history] replaced profile and state-history internals with public ports and adapter APIs, an updated profile editor, and a testable state-history manager. Implements #89.
 

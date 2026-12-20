@@ -4,6 +4,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -31,6 +32,10 @@ from ScopeFoundry.tools.pages.publish_on_gh import PublishOnGH
 from ScopeFoundry.tools.pages.ipynb import IPynbPage
 from ScopeFoundry.tools.pages.create_project import CreateProject
 from ScopeFoundry.tools.pages.update_project import UpdateProject
+from ScopeFoundry.tools.features.project_management import (
+    OFFICIAL_LATEST_SOURCE,
+    scopefoundry_dependency_spec,
+)
 
 
 class Tools0009Tests(unittest.TestCase):
@@ -195,7 +200,101 @@ class Tools0009Tests(unittest.TestCase):
             options.project_folder,
             Path.home() / "my_scopefoundry",
         )
-        self.assertEqual(options.app_name, "my_app")
+        self.assertEqual(options.app_name, None)
+        self.assertEqual(options.app_name_positional, None)
+
+    @patch(
+        "ScopeFoundry.tools.features.project_management.create_project",
+    )
+    def test_create_project_cli_makes_project_when_folder_and_app_are_provided(
+        self,
+        create_project,
+    ):
+        create_project.return_value = SimpleNamespace(
+            project_folder=self.project_folder,
+            warnings=[],
+        )
+        exit_code = scopefoundry_main.main(
+            [
+                "create-project",
+                "--project-folder",
+                str(self.project_folder),
+                "--app-name",
+                "cli_app",
+                "--python",
+                "3.13",
+            ]
+        )
+
+        self.assertEqual(exit_code, 0)
+        create_project.assert_called_once_with(
+            project_folder=self.project_folder,
+            app_name="cli_app",
+            python="3.13",
+            source="official-latest",
+        )
+
+    @patch("ScopeFoundry.tools.app.start_app")
+    def test_create_project_cli_opens_create_page_when_app_is_missing(
+        self,
+        start_app,
+    ):
+        exit_code = scopefoundry_main.main(
+            [
+                "create-project",
+                "--project-folder",
+                str(self.project_folder),
+            ]
+        )
+
+        self.assertEqual(exit_code, 0)
+        start_app.assert_called_once_with(
+            page="create project",
+            project_folder=self.project_folder,
+            application_name=None,
+            python="3.14",
+            source="official-latest",
+        )
+
+    def test_source_defaults_to_official_latest(self):
+        parser = scopefoundry_main.build_create_project_parser()
+        options = parser.parse_args([])
+
+        self.assertEqual(options.source, OFFICIAL_LATEST_SOURCE)
+        self.assertEqual(
+            scopefoundry_dependency_spec(OFFICIAL_LATEST_SOURCE),
+            "ScopeFoundry",
+        )
+
+    def test_git_source_builds_uv_dependency_spec(self):
+        spec = scopefoundry_dependency_spec(
+            "https://github.com/UBene/ScopeFoundry.git"
+        )
+
+        self.assertEqual(
+            spec,
+            "ScopeFoundry @ git+https://github.com/UBene/ScopeFoundry.git",
+        )
+
+    def test_release_tags_pin_pypi_versions(self):
+        self.assertEqual(
+            scopefoundry_dependency_spec("v2.5.0"),
+            "ScopeFoundry==2.5.0",
+        )
+        self.assertEqual(
+            scopefoundry_dependency_spec("2.5.0.dev2"),
+            "ScopeFoundry==2.5.0.dev2",
+        )
+
+    def test_git_tag_reference_is_preserved(self):
+        spec = scopefoundry_dependency_spec(
+            "git+https://github.com/UBene/ScopeFoundry.git@v2.5.0"
+        )
+
+        self.assertEqual(
+            spec,
+            "ScopeFoundry @ git+https://github.com/UBene/ScopeFoundry.git@v2.5.0",
+        )
 
     def test_create_project_page_defaults_to_home_scopefoundry_and_my_app(self):
         app = type(
@@ -218,6 +317,7 @@ class Tools0009Tests(unittest.TestCase):
             page.settings["project folder"],
             str(Path.home() / "my_scopefoundry"),
         )
+        self.assertEqual(page.settings["source"], OFFICIAL_LATEST_SOURCE)
         self.assertEqual(page.settings["application name"], "my_app")
 
     @patch("ScopeFoundry.base_app.base_microscope_app.subprocess.Popen")
@@ -522,6 +622,23 @@ class Tools0009Tests(unittest.TestCase):
         self.assertEqual(app.settings["mode"], "IPYNB")
         self.assertEqual(app.tab_widget.count(), 1)
         self.assertEqual(app.tab_widget.tabText(0), "ipynb")
+
+    def test_create_project_mode_does_not_reconcile_missing_marker(self):
+        application = QtWidgets.QApplication.instance()
+        if application is None:
+            application = QtWidgets.QApplication([])
+
+        app = ToolsApp(project_folder=self.project_folder)
+        app.add_page(CreateProject(app))
+        app.apply_mode("Create Project")
+
+        with patch.object(app, "_missing_settings_choice") as missing_choice:
+            app.read_and_set_settings()
+
+        missing_choice.assert_not_called()
+        self.assertFalse(
+            (self.project_folder / ".scopefoundry" / "tools.ini").exists()
+        )
 
     def test_open_project_requires_existing_or_reconciled_project(self):
         application = QtWidgets.QApplication.instance()

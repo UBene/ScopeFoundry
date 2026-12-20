@@ -59,7 +59,7 @@ class NewApp(Page):
                 app_name=app_name,
             )
         except (FileExistsError, ValueError) as error:
-            self.settings["status"] = f"Could not create application: {error}"
+            self.settings["status"] = f"Error: Could not create application: {error}"
             return
 
         self.settings["run"] = launch_command

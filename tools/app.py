@@ -421,10 +421,13 @@ class ToolsApp(QtWidgets.QMainWindow):
                         break
 
     def read_and_set_settings(self) -> None:
-        self.load_project_settings()
+        if self.settings["mode"] == "Project Management":
+            self.load_project_settings()
 
     def read_settings(self):
         if not self.settings_path.is_file():
+            if self.settings["mode"] != "Project Management":
+                return dict(self._default_settings_for_project())
             Path(self.settings["project folder"]).mkdir(parents=True, exist_ok=True)
             choice = self._missing_settings_choice()
             if choice == "create":
@@ -536,7 +539,13 @@ def main() -> None:
 START_PAGE = "Project Management"
 
 
-def start_app(page=START_PAGE, project_folder=None) -> None:
+def start_app(
+    page=START_PAGE,
+    project_folder=None,
+    application_name=None,
+    python=None,
+    source=None,
+) -> None:
     app = QtWidgets.QApplication([])
     window = ToolsApp(project_folder=project_folder)
     window.setWindowTitle("ScopeFoundry tools")
@@ -550,6 +559,18 @@ def start_app(page=START_PAGE, project_folder=None) -> None:
     window.add_page(CreateProject(window))
     window.add_page(IPynbPage(window))
     window.add_page(RecommendationsPage(window))
+    if "create project" in window.pages:
+        create_page = window.pages["create project"]
+        if project_folder is not None:
+            create_page.settings["project folder"] = str(
+                Path(project_folder).expanduser().resolve()
+            )
+        if application_name is not None:
+            create_page.settings["application name"] = application_name
+        if python is not None:
+            create_page.settings["python"] = python
+        if source is not None:
+            create_page.settings["source"] = source
     window.show()
     window.show_page(page)
     window.read_and_set_settings()

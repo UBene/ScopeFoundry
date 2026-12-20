@@ -14,6 +14,7 @@ else:
     import tomli as tomllib
 
 DEFAULT_PYTHON = "3.14"
+OFFICIAL_LATEST_SOURCE = "official-latest"
 MINIMUM_PYTHON_WITHOUT_WARNING = (3, 13)
 
 
@@ -22,6 +23,7 @@ class InstallerResult:
     project_folder: Path
     python: str
     created: bool
+    source: str = OFFICIAL_LATEST_SOURCE
     manifest_created: bool = False
     git_initialized: bool = False
     warnings: List[str] = field(default_factory=list)
@@ -217,10 +219,60 @@ def _has_scopefoundry_requirement(project_folder: Path) -> bool:
     return any(str(item).lower().startswith("scopefoundry") for item in dependencies)
 
 
+def scopefoundry_dependency_spec(source: str) -> str:
+    source = str(source).strip()
+    if not source:
+        raise ValueError("Source must not be empty")
+    if source == OFFICIAL_LATEST_SOURCE:
+        return "ScopeFoundry"
+
+    release_match = re.fullmatch(
+        r"v?(\d+\.\d+\.\d+(?:(?:a|b|rc|\.dev)\d+)?(?:\+[0-9A-Za-z.-]+)?)",
+        source,
+    )
+    if release_match:
+        return f"ScopeFoundry=={release_match.group(1)}"
+
+    if source.startswith("git+"):
+        git_url = source
+    elif source.startswith("git@"):
+        git_url = f"git+ssh://{source}"
+    elif source.startswith(("http://", "https://", "ssh://")):
+        git_url = f"git+{source}"
+    else:
+        repository = Path(source).expanduser()
+        if repository.exists():
+            git_url = f"git+file://{repository.resolve().as_posix()}"
+        else:
+            raise ValueError(
+                "Source must be 'official-latest', a release tag/version "
+                "(for example 'v2.5.0'), or a Git repository URL/path"
+            )
+    return f"ScopeFoundry @ {git_url}"
+
+
+def reconcile_scopefoundry_dependency(
+    project_folder: Path,
+    source: str,
+    upgrade: bool = False,
+) -> None:
+    if _has_scopefoundry_requirement(project_folder):
+        _run(["uv", "remove", "ScopeFoundry"], project_folder)
+    _run(
+        ["uv", "add", scopefoundry_dependency_spec(source)],
+        project_folder,
+    )
+    if upgrade:
+        _run(["uv", "sync", "--upgrade-package", "ScopeFoundry"], project_folder)
+    else:
+        _run(["uv", "sync"], project_folder)
+
+
 def create_project(
     project_folder: Path,
     app_name: Optional[str],
     python: str = DEFAULT_PYTHON,
+    source: str = OFFICIAL_LATEST_SOURCE,
 ) -> InstallerResult:
     project_folder = project_folder.expanduser().resolve()
     project_folder.mkdir(parents=True, exist_ok=True)
@@ -252,8 +304,7 @@ def create_project(
     if manifest_created:
         git_initialized = _init_uv(project_folder, python)
 
-    _run(["uv", "add", "ScopeFoundry"], project_folder)
-    _run(["uv", "sync"], project_folder)
+    reconcile_scopefoundry_dependency(project_folder, source)
 
     from .project import init_project_folder
 
@@ -274,6 +325,7 @@ def create_project(
         project_folder=project_folder,
         python=python,
         created=True,
+        source=source,
         manifest_created=manifest_created,
         git_initialized=git_initialized,
         warnings=warnings,
@@ -281,7 +333,10 @@ def create_project(
     )
 
 
-def upgrade_scopefoundry(project_folder: Path) -> dict:
+def upgrade_scopefoundry(
+    project_folder: Path,
+    source: str = OFFICIAL_LATEST_SOURCE,
+) -> dict:
     project_folder = project_folder.expanduser().resolve()
     if not project_folder.is_dir():
         raise ValueError(f"Project Folder does not exist: {project_folder}")
@@ -290,10 +345,7 @@ def upgrade_scopefoundry(project_folder: Path) -> dict:
     if not uv_available():
         raise RuntimeError("uv is required; install uv before updating ScopeFoundry")
 
-    _run(
-        ["uv", "sync", "--upgrade-package", "ScopeFoundry"],
-        project_folder,
-    )
+    reconcile_scopefoundry_dependency(project_folder, source, upgrade=True)
 
     from .project import init_project_folder
 
@@ -307,6 +359,7 @@ def upgrade_scopefoundry(project_folder: Path) -> dict:
 def update_project(
     project_folder: Path,
     python: Optional[str] = None,
+    source: str = OFFICIAL_LATEST_SOURCE,
 ) -> InstallerResult:
     project_folder = project_folder.expanduser().resolve()
     if not project_folder.is_dir():
@@ -355,11 +408,7 @@ def update_project(
         )
         if constraint_error:
             raise ValueError(constraint_error)
-    if _has_scopefoundry_requirement(project_folder):
-        _run(["uv", "remove", "ScopeFoundry"], project_folder)
-
-    _run(["uv", "add", "ScopeFoundry"], project_folder)
-    _run(["uv", "sync", "--upgrade-package", "ScopeFoundry"], project_folder)
+    reconcile_scopefoundry_dependency(project_folder, source, upgrade=True)
 
     from .project import init_project_folder
 
@@ -380,6 +429,7 @@ def update_project(
         project_folder=project_folder,
         python=python or "preserved",
         created=False,
+        source=source,
         manifest_created=manifest_created,
         git_initialized=git_initialized,
         warnings=warnings,

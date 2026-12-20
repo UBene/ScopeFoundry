@@ -2,6 +2,7 @@ import argparse
 import sys
 import subprocess
 from pathlib import Path
+from ScopeFoundry.tools.pages.update_project import SOURCE_DESCRIPTION
 
 
 def invalid_input():
@@ -12,14 +13,8 @@ def invalid_input():
 
 
 def print_cmds():
-    print(
-        "python -m ScopeFoundry init "
-        "[--project-folder PATH] [--app-name NAME]"
-    )
-    print(
-        "python -m ScopeFoundry new_app "
-        "[--project-folder PATH] [--app-name NAME]"
-    )
+    print("python -m ScopeFoundry init " "[--project-folder PATH] [--app-name NAME]")
+    print("python -m ScopeFoundry new_app " "[--project-folder PATH] [--app-name NAME]")
     print("python -m ScopeFoundry update-skills")
     print("python -m ScopeFoundry ipynb")
     print("python -m ScopeFoundry ipynb-XX (where XX is 'all', 'last' or 'remaining')")
@@ -29,16 +24,14 @@ def print_cmds():
     print("python -m ScopeFoundry publish_hardware")
     print(
         "python -m ScopeFoundry create-project "
-        "[--project-folder PATH] [--app-name NAME] [--python VERSION]"
+        "[--project-folder PATH] [--app-name NAME] "
+        "[--python VERSION] [--source SOURCE]"
     )
     print(
         "python -m ScopeFoundry update-project "
-        "[--project-folder PATH] [--python VERSION]"
+        "[--project-folder PATH] [--python VERSION] [--source SOURCE]"
     )
-    print(
-        "python -m ScopeFoundry update-scopefoundry "
-        "[--project-folder PATH]"
-    )
+    print("python -m ScopeFoundry update-scopefoundry " "[--project-folder PATH]")
 
 
 def build_init_parser():
@@ -66,16 +59,23 @@ def build_tools_parser():
 
 def build_project_parser(prog):
     parser = argparse.ArgumentParser(prog=prog)
-    parser.add_argument("--project-folder", "--project_folder", type=Path, default=Path.cwd())
+    parser.add_argument(
+        "--project-folder", "--project_folder", type=Path, default=Path.cwd()
+    )
     parser.add_argument("--python", default=None)
+    parser.add_argument(
+        "--source",
+        default="official-latest",
+        help=SOURCE_DESCRIPTION,
+    )
     return parser
 
 
 def build_create_project_parser():
     parser = build_project_parser("python -m ScopeFoundry create-project")
     parser.set_defaults(project_folder=Path.home() / "my_scopefoundry")
-    parser.add_argument("--app-name", "--app_name", default="my_app")
-    parser.add_argument("app_name_positional", nargs="?", default="my_app")
+    parser.add_argument("--app-name", "--app_name", default=None)
+    parser.add_argument("app_name_positional", nargs="?", default=None)
     return parser
 
 
@@ -115,40 +115,51 @@ def main(argv=None) -> int:
     elif cmd in ("create-project", "create_project"):
         parser = build_create_project_parser()
         options = parser.parse_args(tail)
-        app_name = (
-            options.app_name
-            if options.app_name is not None
-            else options.app_name_positional
+        app_name = options.app_name or options.app_name_positional or "my_app"
+        project_folder_explicit = any(
+            argument == "--project-folder"
+            or argument == "--project_folder"
+            or argument.startswith("--project-folder=")
+            or argument.startswith("--project_folder=")
+            for argument in tail
+        )
+        app_name_explicit = (
+            options.app_name is not None or options.app_name_positional is not None
         )
 
-        from ScopeFoundry.tools.features.project_management import (
-            create_project,
-        )
+        if project_folder_explicit and app_name_explicit:
+            from ScopeFoundry.tools.features.project_management import create_project
 
-        try:
-            result = create_project(
+            try:
+                result = create_project(
+                    project_folder=options.project_folder,
+                    app_name=app_name,
+                    python=options.python or "3.14",
+                    source=options.source,
+                )
+            except (
+                OSError,
+                RuntimeError,
+                subprocess.SubprocessError,
+                ValueError,
+            ) as err:
+                print(f"Project creation failed: {err}", file=sys.stderr)
+                return 1
+            for warning in result.warnings:
+                print(f"WARNING: {warning}")
+            print(f"Created Project Folder: {result.project_folder}")
+            print(f"Created Application: {app_name}")
+            print(f"  Run app with: {result['launch_command']}")
+        else:
+            from ScopeFoundry.tools.app import start_app
+
+            start_app(
+                page="create project",
                 project_folder=options.project_folder,
-                app_name=app_name,
+                application_name=(app_name if app_name_explicit else None),
                 python=options.python or "3.14",
+                source=options.source,
             )
-        except (OSError, RuntimeError, subprocess.SubprocessError) as err:
-            print(f"Project creation failed: {err}", file=sys.stderr)
-            return 1
-
-        if app_name is None:
-            app_name = input("Application name: ").strip()
-        if not app_name:
-            print("Application name is required", file=sys.stderr)
-            return 2
-        if app_name and not options.app_name and not options.app_name_positional:
-            from ScopeFoundry.tools.features.new_app import new_app
-
-            new_app(result.project_folder, app_name)
-
-        for warning in result.warnings:
-            print(f"WARNING: {warning}")
-        print(f"Created Project Folder: {result.project_folder}")
-        print(f"Created Application: {app_name}")
         return 0
 
     elif cmd in ("update-scopefoundry", "update_scopefoundry"):
@@ -161,11 +172,16 @@ def main(argv=None) -> int:
             type=Path,
             default=Path.cwd(),
         )
+        parser.add_argument(
+            "--source",
+            default="official-latest",
+            help=SOURCE_DESCRIPTION,
+        )
         options = parser.parse_args(tail)
         from ScopeFoundry.tools.features.project_management import upgrade_scopefoundry
 
         try:
-            result = upgrade_scopefoundry(options.project_folder)
+            result = upgrade_scopefoundry(options.project_folder, source=options.source)
         except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as err:
             print(
                 f"ScopeFoundry update failed: {err}",
@@ -185,6 +201,7 @@ def main(argv=None) -> int:
             result = update_project(
                 project_folder=project_folder,
                 python=options.python,
+                source=options.source,
             )
         except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as err:
             print(f"Project update failed: {err}", file=sys.stderr)

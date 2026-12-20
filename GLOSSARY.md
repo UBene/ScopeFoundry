@@ -101,5 +101,3 @@ A framework-defined or application-defined suggestion that a condition is unreso
 The applicability lifecycle of a **Recommendation**: active, dismissed, or stale.
 A resolved **Recommendation** is not represented as a state; it is omitted after a successful live re-check no longer finds it applicable.
 
-**Feature Capability**
-The availability of a named application or project feature, with the **Recommendations** that affect it.
