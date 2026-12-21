@@ -11,3 +11,4 @@ ScopeFoundry.egg-info
 **/*_log_*.txt
 tests/unittests/settings_io_test_roundtrip.ini
 base_app/data/*
+uv.lock

@@ -195,6 +195,15 @@ uv run --python 3.14 \
   --source https://github.com/<YOUR_GH_USER_NAME>/ScopeFoundry.git
 ```
 
+To test an explicitly packaged GitHub release, pass the direct release asset
+URL instead:
+
+```sh
+python -m ScopeFoundry update-project \
+  --project-folder <your_project_folder> \
+  --source https://github.com/UBene/ScopeFoundry/releases/download/v2.5.0.dev2/scopefoundry-2.5.0.dev2-py3-none-any.whl
+```
+
 See the
 [core development instructions](https://scopefoundry.org/docs/1000_core-development/#contribute).
 

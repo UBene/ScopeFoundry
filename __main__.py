@@ -149,7 +149,11 @@ def main(argv=None) -> int:
                 print(f"WARNING: {warning}")
             print(f"Created Project Folder: {result.project_folder}")
             print(f"Created Application: {app_name}")
-            print(f"  Run app with: {result['launch_command']}")
+            module_name = app_name.replace("-", "_")
+            print(
+                f'  Run app with: cd "{result.project_folder}" '
+                f"&& uv run python -m {module_name}.app"
+            )
         else:
             from ScopeFoundry.tools.app import start_app
 

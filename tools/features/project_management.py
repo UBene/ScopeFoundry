@@ -233,6 +233,17 @@ def scopefoundry_dependency_spec(source: str) -> str:
     if release_match:
         return f"ScopeFoundry=={release_match.group(1)}"
 
+    artifact_url = source.split("#", 1)[0].split("?", 1)[0].lower()
+    if source.startswith(("http://", "https://")) and artifact_url.endswith(
+        (".whl", ".tar.gz", ".tar.bz2", ".zip")
+    ):
+        if "github.com/" in source.lower() and "/releases/" not in source.lower():
+            raise ValueError(
+                "GitHub package sources must be release assets under "
+                "/releases/download/"
+            )
+        return f"ScopeFoundry @ {source}"
+
     if source.startswith("git+"):
         git_url = source
     elif source.startswith("git@"):

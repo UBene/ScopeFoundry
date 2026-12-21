@@ -50,7 +50,11 @@ class Tools0009Tests(unittest.TestCase):
         implementation = self.project_folder / "demo-app"
         module = implementation / "app.py"
         config = implementation / "app.scopefoundry"
-        self.assertEqual(launch_command, "uv run python demo-app/app.py")
+        self.assertEqual(
+            launch_command,
+            f'cd "{self.project_folder.resolve()}" '
+            "&& uv run python -m demo-app.app",
+        )
         self.assertTrue(module.is_file())
         self.assertIn("class DemoApp", module.read_text(encoding="utf-8"))
         self.assertIn("pass", module.read_text(encoding="utf-8"))
@@ -155,7 +159,11 @@ class Tools0009Tests(unittest.TestCase):
 
     def test_init_with_app_name_creates_app_and_launch_command(self):
         result = init_project_folder(self.project_folder, "my_app")
-        self.assertEqual(result["launch_command"], "uv run python my_app/app.py")
+        self.assertEqual(
+            result["launch_command"],
+            f'cd "{self.project_folder.resolve()}" '
+            "&& uv run python -m my_app.app",
+        )
 
     def test_discovers_existing_application_directories(self):
         implementation = self.project_folder / "demo"
@@ -295,6 +303,24 @@ class Tools0009Tests(unittest.TestCase):
             spec,
             "ScopeFoundry @ git+https://github.com/UBene/ScopeFoundry.git@v2.5.0",
         )
+
+    def test_github_release_wheel_is_used_as_packaged_artifact(self):
+        wheel_url = (
+            "https://github.com/UBene/ScopeFoundry/releases/download/"
+            "v2.5.0.dev2/scopefoundry-2.5.0.dev2-py3-none-any.whl"
+        )
+
+        self.assertEqual(
+            scopefoundry_dependency_spec(wheel_url),
+            f"ScopeFoundry @ {wheel_url}",
+        )
+
+    def test_github_wheel_requires_release_asset_path(self):
+        with self.assertRaisesRegex(ValueError, "/releases/download/"):
+            scopefoundry_dependency_spec(
+                "https://github.com/UBene/ScopeFoundry/raw/main/"
+                "scopefoundry-2.5.0-py3-none-any.whl"
+            )
 
     def test_create_project_page_defaults_to_home_scopefoundry_and_my_app(self):
         app = type(

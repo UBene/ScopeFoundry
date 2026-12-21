@@ -10,8 +10,9 @@ from ScopeFoundry.widgets import StatusQLabel
 
 SOURCE_DESCRIPTION = """
 Latest official: 'official-latest'
-Pin to a release: 'v2.5.0' or '2.5.0'
+Pin to an official PyPI release: 'v2.5.0' or '2.5.0'
 Use a Git repository URL or local checkout to build from source. Append @tag, @branch, or @commit to a Git URL.
+Use a GitHub release .whl, .tar.gz, or .zip URL to install explicitly packaged code.
 """
 
 

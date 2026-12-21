@@ -1,15 +1,15 @@
 # ScopeFoundry uv / Conda Field Test
 
-Test the updated README workflow using the Git repository
-`https://github.com/UBene/ScopeFoundry.git` instead of the `ScopeFoundry`
-package resolved from PyPI.
+Test the updated README workflow using the packaged ScopeFoundry GitHub release
+`v2.5.0.dev5` instead of the `ScopeFoundry` package resolved from PyPI.
 
 ## Test details
 
 - [ ] Date:
 - [ ] Existing Conda environment:
 - [ ] Existing Project Folder:
-- [ ] Test source: `https://github.com/UBene/ScopeFoundry.git`
+- [ ] Test source: `https://github.com/UBene/ScopeFoundry/releases/download/v2.5.0.dev5/scopefoundry-2.5.0.dev5-py3-none-any.whl`
+- [ ] Test release: `v2.5.0.dev5`
 
 ## 1. Before migration
 
@@ -36,18 +36,19 @@ uv python install 3.14
 
 ## 3. Start ScopeFoundry Tools
 
-Run ScopeFoundry Tools from the Git repository source:
+Run ScopeFoundry Tools from the packaged GitHub release:
 
 ```sh
 uv run --python 3.14 \
-  --with "ScopeFoundry @ git+https://github.com/UBene/ScopeFoundry.git" \
+  --with "ScopeFoundry @ https://github.com/UBene/ScopeFoundry/releases/download/v2.5.0.dev5/scopefoundry-2.5.0.dev5-py3-none-any.whl" \
   python -m ScopeFoundry tools
 ```
 
 - [ ] Tools starts.
-- [ ] The Git repository source is used.
+- [ ] The `v2.5.0.dev5` packaged release is used.
 - [ ] The Create Project source field defaults to `official-latest`.
-- [ ] The source field accepts `https://github.com/UBene/ScopeFoundry.git`.
+- [ ] The source field accepts the direct GitHub release wheel URL.
+- [ ] The packaged wheel version is `2.5.0.dev5`.
 
 ## 4. Test migration of the existing Conda project
 
@@ -59,15 +60,15 @@ conda env export --from-history --no-builds > environment.yml
 conda list --from-history --export > conda-requirements.txt
 ```
 
-Run `update-project` against the existing Project Folder and select the Git
-repository source:
+Run `update-project` against the existing Project Folder and select the
+direct `v2.5.0.dev5` GitHub release wheel:
 
 ```sh
 uv run --python 3.14 \
-  --with "ScopeFoundry @ git+https://github.com/UBene/ScopeFoundry.git" \
+  --with "ScopeFoundry @ https://github.com/UBene/ScopeFoundry/releases/download/v2.5.0.dev5/scopefoundry-2.5.0.dev5-py3-none-any.whl" \
   python -m ScopeFoundry update-project \
   --project-folder <your_project_folder> \
-  --source https://github.com/UBene/ScopeFoundry.git
+  --source https://github.com/UBene/ScopeFoundry/releases/download/v2.5.0.dev5/scopefoundry-2.5.0.dev5-py3-none-any.whl
 ```
 
 - [ ] Conda exports are created.
@@ -76,8 +77,8 @@ uv run --python 3.14 \
 - [ ] `pyproject.toml` and `uv.lock` exist or remain valid.
 - [ ] Existing application, hardware, and measurement files remain.
 - [ ] Missing dependencies are added to the project as needed.
-- [ ] `pyproject.toml` contains a Git dependency for ScopeFoundry.
-- [ ] The dependency resolves to the Git repository source.
+- [ ] `pyproject.toml` contains a direct ScopeFoundry release-wheel dependency.
+- [ ] The dependency resolves to the `v2.5.0.dev5` GitHub release asset.
 
 Repeat the update command once:
 
@@ -93,22 +94,23 @@ Unexpected behavior:
 
 ## 5. Test project creation
 
-Run the command-line create-project command with the Git repository source:
+Run the command-line create-project command with the direct
+`v2.5.0.dev5` GitHub release wheel:
 
 ```sh
 uv run --python 3.14 \
-  --with "ScopeFoundry @ git+https://github.com/UBene/ScopeFoundry.git" \
+  --with "ScopeFoundry @ https://github.com/UBene/ScopeFoundry/releases/download/v2.5.0.dev5/scopefoundry-2.5.0.dev5-py3-none-any.whl" \
   python -m ScopeFoundry create-project \
   --project-folder your_project_folder \
   --app-name my_app \
-  --source https://github.com/UBene/ScopeFoundry.git
+  --source https://github.com/UBene/ScopeFoundry/releases/download/v2.5.0.dev5/scopefoundry-2.5.0.dev5-py3-none-any.whl
 ```
 
 - [ ] A new Project Folder is created.
 - [ ] `my_app/app.py` exists.
 - [ ] `pyproject.toml` and `uv.lock` exist.
-- [ ] `pyproject.toml` contains a Git dependency for ScopeFoundry.
-- [ ] The application imports the Git repository source.
+- [ ] `pyproject.toml` contains a direct ScopeFoundry release-wheel dependency.
+- [ ] The application imports code from the packaged `v2.5.0.dev5` release.
 - [ ] The application starts with the README-style command:
 
   ```sh
