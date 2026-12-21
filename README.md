@@ -166,46 +166,10 @@ Edward S. Barnard <esbarnard@lbl.gov>
 * Peter Ercius
 * Mark Hager
 
-## For ScopeFoundry Core Developers
+## Become a contributor
 
-Core developers should fork the repository on [GitHub](https://github.com/ScopeFoundry/ScopeFoundry) and place the checkout alongside or inside the development Project Folder:
-
-```bash
-your_project_folder/
-├── ScopeFoundry/
-│   └── # ScopeFoundry framework source checkout
-├── pyproject.toml
-├── your_app/
-└── ...
-```
-
-Starting with v2.5.0, Core developers can use the ScopeFoundry Tools `source`
-option to link projects to their own GitHub fork.
-
-The `source` value can be `official-latest`, a pinned PyPI release such as
-`v2.5.0`, or a Git repository URL/local checkout. It also allows a project to
-be created or updated from a non-official build with one command:
-
-```sh
-uv run --python 3.14 \
-  --with "ScopeFoundry @ git+https://github.com/<YOUR_GH_USER_NAME>/ScopeFoundry.git" \
-  python -m ScopeFoundry create-project \
-  --project-folder <your_project_folder> \
-  --app-name my_app \
-  --source https://github.com/<YOUR_GH_USER_NAME>/ScopeFoundry.git
-```
-
-To test an explicitly packaged GitHub release, pass the direct release asset
-URL instead:
-
-```sh
-python -m ScopeFoundry update-project \
-  --project-folder <your_project_folder> \
-  --source https://github.com/UBene/ScopeFoundry/releases/download/v2.5.0.dev2/scopefoundry-2.5.0.dev2-py3-none-any.whl
-```
-
-See the
-[core development instructions](https://scopefoundry.org/docs/1000_core-development/#contribute).
+See the [Contributor documentation](https://scopefoundry.org/docs/1000_core-development/)
+for how to effectively maintain your own version of ScopeFoundry, trigger distributable GitHub releases, test GitHub release assets, and contribute to the project.
 
 ## Documentation
 

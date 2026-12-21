@@ -10,16 +10,16 @@ A collection of components, can spawn threads for parallel execution of componen
 A directory that contains ScopeFoundry implementations, including multiple Applications and a single **ScopeFoundryHW Folder** containing Components. It is the default root when launching Applicatons.
 
 **Project Management**
-Operations that create, update, reconcile, or open a **Project Folder** and its associated Application environment. It is performed by ScopeFoundry Tools or explicit ScopeFoundry project commands.
+Operations that create, update, reconcile **Project Folder** and its associated Application environment. It is performed by ScopeFoundry Tools or explicit ScopeFoundry project commands.
 
 **Tools Mode**
-A top-level scope of ScopeFoundry Tools: Create Project, Project Management, or IPYNB.
+A top-level scope of ScopeFoundry Tools. Includes: Create Project, Project Management, or IPYNB.
 
 **Reconciliation**
-Bringing a **Project Folder**’s managed ScopeFoundry state into agreement with the framework without replacing unrelated project content.
+Bringing a **Project Folder** in agreement with the framework recommended state without replacing unrelated project content.
 
 **ScopeFoundryHW Folder**
-A folder in a **Project Folder** that contains Component implementations, typically organized with each Component in a subfolder.
+A folder in a **Project Folder** that contains Component implementations, typically organized with each hardware device, or a group of devices from the same manufacturer, in a subfolder.
 
 **Implementation directory**
 The directory where an **Application** is implemented. Each Application is associated with one **Project Folder**. Typically, an Implementation directory is a subfolder of the **Project Folder**, but it may also be the **Project Folder** itself.
@@ -41,8 +41,11 @@ A reusable instruction package that guides AI coding agents when performing deve
 **Component Skill**
 A **Skill** maintained by the **Application developer** that provides development guidance for a particular **Component**. It is stored close to the **Component** implementation.
 
-**Core developer**
+**Core Developer**
 An entity developing the ScopeFoundry framework that is shipped as module.
+
+**Contributor**
+A **Core Developer** that has contributed to the official repository, typically with an accepted PR.
 
 **Hardware Component**
 A **Component** that represents and controls a physical or virtual piece of equipment.
