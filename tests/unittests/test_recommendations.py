@@ -729,7 +729,7 @@ class RecommendationEngineTests(unittest.TestCase):
                         self.assertIs(app.engine_during_setup, app.recommendation_engine)
                         self.assertEqual(
                             events,
-                            [("setup", False), ("refresh", True), ("probe", True)],
+                            [("refresh", True), ("probe", True), ("setup", True)],
                         )
                         self.assertEqual(app.recommendation_btn.isHidden(), not records)
                         self.assertEqual(

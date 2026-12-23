@@ -4,6 +4,7 @@ import json
 import inspect
 import os
 import re
+import warnings
 from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
@@ -17,6 +18,9 @@ from .component_discovery import (
     load_builtin_catalog,
     load_component_class,
 )
+from .component_reload import recompile_class, stop
+from ScopeFoundry import HardwareComponent, Measurement
+from ScopeFoundry.component_construction import ComponentConstruction
 
 
 class ComponentPersistenceError(RuntimeError):
@@ -797,6 +801,125 @@ class DynamicComponents:
     def show_saved_editor(self):
         self.app.show_app_settings("components")
 
+    def _collection(self, kind):
+        if kind == "hardware":
+            return self.app.hardware
+        if kind == "measurement":
+            return self.app.measurements
+        raise ValueError(f"Unknown component kind {kind!r}")
+
+    def _add_running(self, kind, component, **kwargs):
+        if kind == "hardware":
+            return self.app.add_hardware(component, **kwargs)
+        if kind == "measurement":
+            return self.app.add_measurement(component, **kwargs)
+        raise ValueError(f"Unknown component kind {kind!r}")
+
+    def _remove_running(self, kind, name, **kwargs):
+        if kind == "hardware":
+            return self.app.remove_hardware(name, **kwargs)
+        if kind == "measurement":
+            return self.app.remove_measurement(name, **kwargs)
+        raise ValueError(f"Unknown component kind {kind!r}")
+
+    def reload(self, kind, name):
+        if getattr(self.app, "_component_reload_in_progress", False):
+            raise RuntimeError("Another component is already being reloaded")
+
+        collection = self._collection(kind)
+        if name not in collection:
+            raise KeyError(f"{kind.title()} {name!r} is not registered")
+        component = collection[name]
+        if type(component).__new__ is not ComponentConstruction.__new__:
+            raise TypeError(
+                f"{type(component).__name__} overrides __new__; reload is unsupported"
+            )
+        call = getattr(component, "_component_constructor_call", None)
+        if call is None:
+            raise TypeError(
+                f"{type(component).__name__} did not preserve its constructor arguments"
+            )
+        args, kwargs = call
+        expected_base = HardwareComponent if kind == "hardware" else Measurement
+        try:
+            replacement_class = recompile_class(component, expected_base)
+            replacement = replacement_class(*args, **kwargs)
+        except Exception as error:
+            raise RuntimeError(f"Failed to reload {kind} {name}") from error
+        if replacement.name != name:
+            raise RuntimeError(
+                f"Cannot reload {kind} {name}: replacement name is "
+                f"{replacement.name}"
+            )
+
+        self.app._component_reload_in_progress = True
+        snapshot = None
+        try:
+            snapshot = self.app.state_history.save_snapshot(
+                f"Before reload {kind} {name}"
+            )
+            if snapshot is None:
+                raise RuntimeError("Could not save component state before reload")
+
+            try:
+                stopped = stop(component, kind)
+            except Exception:
+                self.app.log.exception(
+                    "Component %s %s did not stop cleanly; forcing reload",
+                    kind,
+                    name,
+                )
+            else:
+                if not stopped:
+                    self.app.log.warning(
+                        "Component %s %s did not stop cleanly; forcing reload",
+                        kind,
+                        name,
+                    )
+
+            try:
+                self._remove_running(kind, name, del_entry=False)
+                self._add_running(kind, replacement)
+                self.app.state_history.restore_snapshot(
+                    snapshot.name, restore_window_positions=True
+                )
+            except Exception as error:
+                rollback_errors = []
+                if name in collection and collection[name] is replacement:
+                    try:
+                        self._remove_running(kind, name, del_entry=False)
+                    except Exception as rollback_error:
+                        rollback_errors.append(
+                            f"could not remove replacement: {rollback_error}"
+                        )
+                try:
+                    if name not in collection:
+                        self._add_running(kind, component)
+                    self.app.state_history.restore_snapshot(
+                        snapshot.name, restore_window_positions=True
+                    )
+                except Exception as rollback_error:
+                    rollback_errors.append(
+                        f"could not restore old component: {rollback_error}"
+                    )
+                details = (
+                    f"; rollback failed: {'; '.join(rollback_errors)}"
+                    if rollback_errors
+                    else "; old component restored"
+                )
+                raise RuntimeError(
+                    f"Could not reload {kind} '{name}': {error}{details}"
+                ) from error
+
+            self.app.log.info("Reloaded %s %s", kind, name)
+            favorites = getattr(self.app, "favorites_widget", None)
+            if favorites is not None:
+                prefix = "hw" if kind == "hardware" else "mm"
+                favorites.refresh_component(f"{prefix}/{name}")
+            return replacement
+        finally:
+            self.app._component_reload_in_progress = False
+
     def _saved_entries(self, config):
         entries = config.get(self.config_key, [])
         if not isinstance(entries, list):
@@ -806,9 +929,7 @@ class DynamicComponents:
     def running_name(self, entry):
         for (kind, name), current in self.added.items():
             if current == entry:
-                collection = (
-                    self.app.hardware if kind == "hardware" else self.app.measurements
-                )
+                collection = self._collection(kind)
                 if name in collection:
                     return collection[name].name
         return None
@@ -926,9 +1047,7 @@ class DynamicComponents:
                 raise ValueError(
                     f"Remove measurements linked to hardware '{saved_name}' before renaming it."
                 )
-        collection = (
-            self.app.hardware if source.kind == "hardware" else self.app.measurements
-        )
+        collection = self._collection(source.kind)
         if name in collection and name != old_name:
             raise ComponentAlreadyExistsError(
                 f"{source.kind.title()} '{name}' already exists."
@@ -1002,12 +1121,6 @@ class DynamicComponents:
             raise RuntimeError(
                 f"Rename failed while removing '{old_name}': {error}."
             ) from error
-
-    def _remove_running(self, kind, name):
-        if kind == "hardware":
-            self.app.remove_hardware(name)
-        else:
-            self.app.remove_measurement(name)
 
     def _save_config(self, config):
         self.app.configuration_handler.save_config(config)
@@ -1083,31 +1196,19 @@ class DynamicComponents:
             raise ComponentAlreadyExistsError(
                 f"{source.class_name} is already in the saved component list."
             )
-        collection = (
-            self.app.hardware if source.kind == "hardware" else self.app.measurements
-        )
-        bound = inspect.signature(component_class).bind(*args, **kwargs)
-        expected_name = bound.arguments.get("name") or getattr(
-            component_class, "name", component_class.__name__
-        )
-        if expected_name in collection:
-            raise ComponentAlreadyExistsError(
-                f"{source.kind.title()} '{expected_name}' already exists."
-            )
+        collection = self._collection(source.kind)
         instance = component_class(*args, **kwargs)
         try:
-            if source.kind == "hardware":
-                self.app.add_hardware(instance)
-            else:
-                options = {"initially_hidden": False}
+            options = {}
+            if source.kind == "measurement":
+                options["initially_hidden"] = False
                 if restoring and measurement_options is not None:
                     options["initially_hidden"] = initially_hidden
                     if hardware_name is not None:
                         options["unhide_on_connection"] = self.app.hardware[
                             hardware_name
                         ]
-                self.app.add_measurement(instance, **options)
-            instance.operations.set_shortcut_parent(self.app.ui)
+            self._add_running(source.kind, instance, **options)
             if persist:
                 try:
                     config = self._read_config()
@@ -1124,10 +1225,7 @@ class DynamicComponents:
         except Exception as error:
             if instance.name in collection and collection[instance.name] is instance:
                 try:
-                    if source.kind == "hardware":
-                        self.app.remove_hardware(instance.name)
-                    else:
-                        self.app.remove_measurement(instance.name)
+                    self._remove_running(source.kind, instance.name)
                 except Exception as rollback_error:
                     self.app.log.exception(
                         "Could not roll back component %s", instance.name
@@ -1206,10 +1304,7 @@ class DynamicComponents:
             if key:
                 kind, name = key
                 try:
-                    if kind == "hardware":
-                        self.app.remove_hardware(name, del_entry=True)
-                    else:
-                        self.app.remove_measurement(name)
+                    self._remove_running(kind, name, del_entry=True)
                 except Exception as error:
                     failures.append(
                         f"Removed '{self._entry_name(entry)}' from the saved list, "
@@ -1255,9 +1350,15 @@ class DynamicComponents:
             entries = self._saved_entries(config)
         except (OSError, ValueError) as error:
             self.app.log.exception("Could not read saved components")
-            QtWidgets.QMessageBox.warning(
-                self.app.ui, "Could not read saved components", str(error)
-            )
+            if getattr(self.app, "no_ui", False):
+                warnings.warn(
+                    f"Could not read saved components: {error}",
+                    RuntimeWarning,
+                )
+            else:
+                QtWidgets.QMessageBox.warning(
+                    self.app.ui, "Could not read saved components", str(error)
+                )
             return
         errors = []
         for entry in entries:
@@ -1269,11 +1370,7 @@ class DynamicComponents:
                 args, kwargs = bind_component_arguments(
                     component_class, self.app, arguments
                 )
-                collection = (
-                    self.app.hardware
-                    if source.kind == "hardware"
-                    else self.app.measurements
-                )
+                collection = self._collection(source.kind)
                 bound = inspect.signature(component_class).bind(*args, **kwargs)
                 name = bound.arguments.get("name") or getattr(
                     component_class, "name", component_class.__name__
@@ -1309,8 +1406,15 @@ class DynamicComponents:
                 self.app.log.exception("Could not restore component %r", entry)
                 errors.append(f"{entry}: {error}")
         if errors:
-            QtWidgets.QMessageBox.warning(
-                self.app.ui,
-                "Some components could not be restored",
-                "\n".join(errors),
-            )
+            if getattr(self.app, "no_ui", False):
+                warnings.warn(
+                    "Some components could not be restored: "
+                    + "\n".join(errors),
+                    RuntimeWarning,
+                )
+            else:
+                QtWidgets.QMessageBox.warning(
+                    self.app.ui,
+                    "Some components could not be restored",
+                    "\n".join(errors),
+                )

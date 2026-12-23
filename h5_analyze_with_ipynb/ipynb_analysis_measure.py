@@ -39,11 +39,12 @@ class IpynbAnalysisMeasurement(Measurement):
                 "with .get_py_snippets() method of the Measurement properly implemented."
             )
 
-        self.button_layout = self.app._app_widget_buttons_layout
-        operation = self.operations.get("analyze with ipynb")
-        self.button = operation.new_button()
-        self.button.setText(" analyze")
-        self.button_layout.insertWidget(1, self.button)
+        if not getattr(self.app, "no_ui", False):
+            self.button_layout = self.app._app_widget_buttons_layout
+            operation = self.operations.get("analyze with ipynb")
+            self.button = operation.new_button()
+            self.button.setText(" analyze")
+            self.button_layout.insertWidget(1, self.button)
 
     def _init_py_analysis_directory(self):
         self.py_analysis_scripts_path = self.app_scripts_path

@@ -266,9 +266,14 @@ class ProfileApplicationAdapter:
         self.app.settings_save_dict(path, settings)
 
     def load_settings(self, path: Path) -> None:
-        self.app.settings_load_ini(path)
+        if getattr(self.app, "no_ui", False):
+            self.app.settings_load_ini(path, show_report=False)
+        else:
+            self.app.settings_load_ini(path)
 
     def get_window_positions(self) -> Dict[str, Any]:
+        if getattr(self.app, "no_ui", False):
+            return {}
         return self.app.get_window_positions()
 
     def read_window_positions_file(self, path: Path) -> Dict[str, Any]:
@@ -411,6 +416,7 @@ class ProfileManager:
         select_profile: bool = True,
         setting_values=None,
         metadata=None,
+        include_window_positions: bool = True,
     ) -> None:
         name = ProfileStore._validate_name(name)
         paths = self._resolve_setting_paths(
@@ -430,7 +436,11 @@ class ProfileManager:
                 for path in paths
                 if path in setting_values
             }
-        positions = self.application.get_window_positions()
+        positions = (
+            self.application.get_window_positions()
+            if include_window_positions
+            else {}
+        )
         self.store.create(
             name,
             settings,
@@ -450,6 +460,7 @@ class ProfileManager:
         select_profile: bool = True,
         setting_values=None,
         metadata=None,
+        include_window_positions: bool = True,
     ) -> None:
         name = ProfileStore._validate_name(name)
         paths = self._resolve_setting_paths(
@@ -469,7 +480,11 @@ class ProfileManager:
                 for path in paths
                 if path in setting_values
             }
-        positions = self.application.get_window_positions()
+        positions = (
+            self.application.get_window_positions()
+            if include_window_positions
+            else {}
+        )
         self.store.update(
             name,
             settings,
@@ -479,7 +494,11 @@ class ProfileManager:
         if select_profile:
             self.set_selected_profile(name)
 
-    def load(self, name: str) -> ProfileLoadResult:
+    def load(
+        self,
+        name: str,
+        load_window_positions: bool = True,
+    ) -> ProfileLoadResult:
         name = ProfileStore._validate_name(name)
         try:
             settings_path = self.store.profile_dir(name) / "settings.ini"
@@ -493,7 +512,7 @@ class ProfileManager:
 
         self.set_selected_profile(name)
         metadata = self.store.read_metadata(name)
-        if metadata["load_window_positions"]:
+        if load_window_positions and metadata["load_window_positions"]:
             positions_path = self.store.profile_dir(name) / "window_positions.json"
             if positions_path.is_file():
                 try:
@@ -574,6 +593,57 @@ class ProfileManager:
             )
 
         return ProfileStartupPlan(action="create_blank")
+
+    def initialize_startup_profile_non_interactively(
+        self,
+        legacy_ini_files: Iterable[Path],
+    ) -> ProfileLoadResult:
+        plan = self.startup_plan(legacy_ini_files)
+        if plan.action == "load":
+            return self.load(
+                plan.profile_name,
+                load_window_positions=False,
+            )
+
+        if plan.action == "migrate":
+            legacy_files = list(plan.legacy_ini_files)
+            if len(legacy_files) == 1:
+                try:
+                    setting_values = self.read_legacy_settings(legacy_files[0])
+                except Exception as error:
+                    self.app.log.warning(
+                        "Could not migrate startup settings from %s without UI: %s",
+                        legacy_files[0],
+                        error,
+                    )
+                else:
+                    self.save(
+                        "start_up",
+                        setting_paths=list(setting_values),
+                        setting_values=setting_values,
+                        include_window_positions=False,
+                    )
+                    self.set_startup_profile("start_up")
+                    return self.load(
+                        "start_up",
+                        load_window_positions=False,
+                    )
+            else:
+                self.app.log.warning(
+                    "Multiple legacy startup Settings files are available; "
+                    "an empty start_up Profile will be used without UI."
+                )
+
+        self.save(
+            "start_up",
+            setting_paths=[],
+            include_window_positions=False,
+        )
+        self.set_startup_profile("start_up")
+        return self.load(
+            "start_up",
+            load_window_positions=False,
+        )
 
     def read_legacy_settings(self, path: Path) -> Dict[str, Any]:
         return self.store.read_legacy_settings(path)
