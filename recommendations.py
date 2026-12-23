@@ -488,7 +488,7 @@ def _sanitize_filename(name: str) -> str:
 
 def _shortcut_name(context: RecommendationContext) -> Optional[str]:
     if context.application_name:
-        return _sanitize_filename(context.application_name)
+        return _sanitize_filename(context.application_name.replace("-", "_"))
     if context.application_entry_path is not None:
         return context.application_entry_path.stem
     return None

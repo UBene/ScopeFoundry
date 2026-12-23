@@ -1,6 +1,7 @@
 import subprocess
 import shutil
 import re
+import os
 from datetime import datetime
 
 from dataclasses import dataclass, field
@@ -108,8 +109,63 @@ def _init_uv(project_folder: Path, python: str) -> bool:
         project_folder,
     )
     ensure_uv_project_name(project_folder)
-    _run(["uv", "venv", "--python", python], project_folder)
+    _run(["uv", "venv", "--clear", "--python", python], project_folder)
     return git_available
+
+
+def _venv_python_path(project_folder: Path) -> Optional[Path]:
+    project_folder = project_folder.expanduser().resolve()
+    if os.name == "nt" or sys.platform.startswith("win"):
+        python = project_folder / ".venv" / "Scripts" / "python.exe"
+    else:
+        python = project_folder / ".venv" / "bin" / "python"
+    return python if python.is_file() else None
+
+
+def _venv_matches_python(project_folder: Path, python: str) -> bool:
+    project_folder = project_folder.expanduser().resolve()
+    if not python:
+        return True
+    try:
+        requested = tuple(int(part) for part in python.strip().split(".")[:2])
+    except ValueError:
+        return True
+
+    cfg = project_folder / ".venv" / "pyvenv.cfg"
+    if not cfg.is_file():
+        return False
+    text = cfg.read_text(encoding="utf-8", errors="replace")
+    match = re.search(
+        r"(?im)^\s*(?:version\s*=|version_info\s*=)\s*([0-9]+(?:\.[0-9]+)+)",
+        text,
+    )
+    if match is None:
+        return False
+    try:
+        installed = tuple(int(part) for part in match.group(1).split(".")[:2])
+    except ValueError:
+        return False
+    return installed == requested
+
+
+def ensure_uv_venv(project_folder: Path, python: Optional[str]) -> bool:
+    project_folder = project_folder.expanduser().resolve()
+    python_version = project_folder / ".python-version"
+    target = python
+    if not target and python_version.is_file():
+        target = python_version.read_text(encoding="utf-8").strip()
+    if not target:
+        target = DEFAULT_PYTHON
+
+    venv = project_folder / ".venv"
+    python_path = _venv_python_path(project_folder)
+    if not venv.is_dir():
+        _run(["uv", "venv", "--python", target], project_folder)
+        return True
+    if python_path is None or not _venv_matches_python(project_folder, target):
+        _run(["uv", "venv", "--clear", "--python", target], project_folder)
+        return True
+    return False
 
 
 def create_advisory_snapshot(project_folder: Path) -> Optional[Path]:
@@ -315,6 +371,7 @@ def create_project(
     if manifest_created:
         git_initialized = _init_uv(project_folder, python)
 
+    ensure_uv_venv(project_folder, python)
     reconcile_scopefoundry_dependency(project_folder, source)
 
     from .project import init_project_folder
@@ -419,6 +476,7 @@ def update_project(
         )
         if constraint_error:
             raise ValueError(constraint_error)
+    ensure_uv_venv(project_folder, selected_python)
     reconcile_scopefoundry_dependency(project_folder, source, upgrade=True)
 
     from .project import init_project_folder

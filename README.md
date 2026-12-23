@@ -59,12 +59,13 @@ Otherwise, update ScopeFoundry manually using the instructions below.
 ### If you use uv (recommended)
 
 ```sh
-uv run --python 3.14 --with ScopeFoundry python -m ScopeFoundry update-project
+uv run --python 3.14 --with "ScopeFoundry>=2.5.0" python -m ScopeFoundry update-project
 ```
 
 Make sure your project is selected and press update.
-This updates the direct ScopeFoundry requirement to the latest compatible
-PyPI release, and reconciles the Project Folder.
+If `source` is `official-latest`, this updates the direct ScopeFoundry
+requirement to the latest compatible PyPI release and reconciles the Project
+Folder.
 
 ### If you are using Conda
 

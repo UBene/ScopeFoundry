@@ -152,7 +152,7 @@ def main(argv=None) -> int:
             module_name = app_name.replace("-", "_")
             print(
                 f'  Run app with: cd "{result.project_folder}" '
-                f"&& uv run python -m {module_name}.app"
+                f"&& uv run python -m {module_name.replace('-', '_')}.app"
             )
         else:
             from ScopeFoundry.tools.app import start_app

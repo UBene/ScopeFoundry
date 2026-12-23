@@ -4,6 +4,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+import shutil
 from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -34,7 +35,10 @@ from ScopeFoundry.tools.pages.create_project import CreateProject
 from ScopeFoundry.tools.pages.update_project import UpdateProject
 from ScopeFoundry.tools.features.project_management import (
     OFFICIAL_LATEST_SOURCE,
+    create_project,
+    ensure_uv_venv,
     scopefoundry_dependency_spec,
+    update_project,
 )
 
 
@@ -53,7 +57,7 @@ class Tools0009Tests(unittest.TestCase):
         self.assertEqual(
             launch_command,
             f'cd "{self.project_folder.resolve()}" '
-            "&& uv run python -m demo-app.app",
+            "&& uv run python -m demo_app.app",
         )
         self.assertTrue(module.is_file())
         self.assertIn("class DemoApp", module.read_text(encoding="utf-8"))
@@ -73,14 +77,28 @@ class Tools0009Tests(unittest.TestCase):
         new_app(self.project_folder, "demo-app")
 
         if os.name == "nt" or sys.platform.startswith("win"):
-            launcher = self.project_folder / ".scopefoundry" / "app.bat"
+            launcher = self.project_folder / ".scopefoundry" / "demo_app.bat"
         elif sys.platform == "darwin":
             launcher = self.project_folder / "demo-app" / "app.command"
         else:
             launcher = self.project_folder / "demo-app" / "app.sh"
 
         self.assertTrue(launcher.is_file())
-        self.assertIn("demo-app/app.py", launcher.read_text(encoding="utf-8"))
+        self.assertIn("demo_app.app", launcher.read_text(encoding="utf-8"))
+
+    @patch("ScopeFoundry.recommendations._create_windows_desktop_shortcut")
+    @patch("ScopeFoundry.tools.features.new_app.sys.platform", "win32")
+    def test_windows_launcher_uses_normalized_unique_name(
+        self,
+        create_shortcut,
+    ):
+        launcher = new_app(self.project_folder, "demo-app")
+
+        bat = self.project_folder / ".scopefoundry" / "demo_app.bat"
+        self.assertTrue(bat.is_file())
+        self.assertIn("uv run python -m demo_app.app", bat.read_text(encoding="utf-8"))
+        self.assertIn("demo_app.app", launcher)
+        create_shortcut.assert_called_once()
 
     @patch("ScopeFoundry.tools.features.new_app.time.sleep")
     @patch("ScopeFoundry.tools.features.new_app.subprocess.Popen")
@@ -273,6 +291,116 @@ class Tools0009Tests(unittest.TestCase):
             scopefoundry_dependency_spec(OFFICIAL_LATEST_SOURCE),
             "ScopeFoundry",
         )
+
+    @patch(
+        "ScopeFoundry.tools.features.project_management._run",
+    )
+    def test_existing_venv_is_cleared_when_python_executable_is_missing(
+        self,
+        run,
+    ):
+        venv = self.project_folder / ".venv"
+        venv.mkdir(parents=True)
+        (venv / "pyvenv.cfg").write_text(
+            "version_info = 3.14.0\n",
+            encoding="utf-8",
+        )
+
+        recreated = ensure_uv_venv(self.project_folder, "3.14")
+
+        self.assertTrue(recreated)
+        run.assert_called_once_with(
+            [
+                "uv",
+                "venv",
+                "--clear",
+                "--python",
+                "3.14",
+            ],
+            self.project_folder.expanduser().resolve(),
+        )
+
+    @patch(
+        "ScopeFoundry.tools.features.project_management._run",
+    )
+    def test_existing_venv_is_cleared_when_python_version_mismatches(
+        self,
+        run,
+    ):
+        venv = self.project_folder / ".venv"
+        python_dir = venv / ("Scripts" if os.name == "nt" else "bin")
+        python_dir.mkdir(parents=True)
+        python_name = "python.exe" if os.name == "nt" else "python"
+        (python_dir / python_name).write_text("", encoding="utf-8")
+        (venv / "pyvenv.cfg").write_text(
+            "version_info = 3.13.0\n",
+            encoding="utf-8",
+        )
+
+        recreated = ensure_uv_venv(self.project_folder, "3.14")
+
+        self.assertTrue(recreated)
+        run.assert_called_once_with(
+            [
+                "uv",
+                "venv",
+                "--clear",
+                "--python",
+                "3.14",
+            ],
+            self.project_folder.expanduser().resolve(),
+        )
+
+    def test_real_uv_create_and_repeat_update_smoke(self):
+        if shutil.which("uv") is None:
+            self.skipTest("uv is not installed")
+        try:
+            python_check = subprocess.run(
+                ["uv", "python", "find", "3.14"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError:
+            self.skipTest("uv cannot resolve Python 3.14")
+        if python_check.returncode != 0:
+            self.skipTest("Python 3.14 is unavailable")
+
+        repository = Path(__file__).resolve().parents[2]
+        create_project(
+            self.project_folder,
+            "smoke_app",
+            python="3.14",
+            source=str(repository),
+        )
+        self.assertTrue((self.project_folder / ".venv").is_dir())
+        self.assertTrue((self.project_folder / "smoke_app" / "app.py").is_file())
+
+        first_launcher = self.project_folder / ".scopefoundry" / "app.bat"
+        if os.name == "nt" or sys.platform.startswith("win"):
+            first_launcher = (
+                self.project_folder / ".scopefoundry" / "smoke_app.bat"
+            )
+        elif sys.platform == "darwin":
+            first_launcher = self.project_folder / "smoke_app" / "app.command"
+        else:
+            first_launcher = self.project_folder / "smoke_app" / "app.sh"
+        self.assertTrue(first_launcher.is_file())
+
+        update_project(
+            self.project_folder,
+            python="3.14",
+            source=str(repository),
+        )
+        update_project(
+            self.project_folder,
+            python="3.14",
+            source=str(repository),
+        )
+
+        self.assertTrue(first_launcher.is_file())
+        applications = list(self.project_folder.glob("smoke_app"))
+        self.assertEqual(applications, [self.project_folder / "smoke_app"])
 
     def test_git_source_builds_uv_dependency_spec(self):
         spec = scopefoundry_dependency_spec(

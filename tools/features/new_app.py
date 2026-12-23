@@ -25,6 +25,10 @@ def application_name_to_class_name(app_name: str) -> str:
     return class_name
 
 
+def normalized_module_name(app_name: str) -> str:
+    return app_name.replace("-", "_")
+
+
 def validate_app_name(app_name: str) -> str:
     name = app_name.strip()
     if not name or Path(name).name != name or name in (".", ".."):
@@ -52,33 +56,50 @@ def discover_applications(project_folder: Path) -> Tuple[Path, ...]:
 def create_app_launcher(project_folder: Path, app_name: str) -> Path:
     project_folder = project_folder.expanduser().resolve()
     implementation_path = project_folder / app_name
+    module_name = normalized_module_name(app_name)
 
     if os.name == "nt" or sys.platform.startswith("win"):
-        launcher = project_folder / ".scopefoundry" / "app.bat"
+        launcher = project_folder / ".scopefoundry" / f"{module_name}.bat"
         content = (
             "@echo off\r\n"
             f'cd /d "{project_folder}"\r\n'
-            f'uv run python "{app_name}/app.py"\r\n'
+            f"uv run python -m {module_name}.app\r\n"
         )
     elif sys.platform == "darwin":
         launcher = implementation_path / "app.command"
         content = (
             "#!/bin/sh\n"
             f'cd "{project_folder}" || exit 1\n'
-            f'uv run python "{app_name}/app.py"\n'
+            f"uv run python -m {module_name}.app\n"
         )
     else:
         launcher = implementation_path / "app.sh"
         content = (
             "#!/bin/sh\n"
             f'cd "{project_folder}" || exit 1\n'
-            f'uv run python "{app_name}/app.py"\n'
+            f"uv run python -m {module_name}.app\n"
         )
 
     launcher.parent.mkdir(parents=True, exist_ok=True)
     launcher.write_text(content, encoding="utf-8", newline="")
     if launcher.suffix != ".bat":
         launcher.chmod(0o755)
+    elif os.name == "nt" or sys.platform.startswith("win"):
+        try:
+            from ScopeFoundry.recommendations import (
+                RecommendationContext,
+                _create_windows_desktop_shortcut,
+            )
+
+            context = RecommendationContext(
+                project_folder=project_folder,
+                implementation_path=implementation_path,
+                application_entry_path=implementation_path / "app.py",
+                application_name=app_name,
+            )
+            _create_windows_desktop_shortcut(context, launcher)
+        except (OSError, subprocess.SubprocessError):
+            pass
     return launcher
 
 
@@ -155,7 +176,10 @@ def new_app(
     )
     create_app_launcher(project_folder, app_name)
 
-    launch_command = f'cd "{project_folder}" && uv run python -m {app_name}.app'
+    launch_command = (
+        f'cd "{project_folder}" && '
+        f"uv run python -m {normalized_module_name(app_name)}.app"
+    )
     return launch_command
 
 
