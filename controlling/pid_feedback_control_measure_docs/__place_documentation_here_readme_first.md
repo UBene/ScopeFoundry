@@ -6,7 +6,7 @@
 
 ## Settings
 
- - *activation*: <i>pid_feedback_control</i>
+ - *activation*: <i>pid_feedbac33k_control</i>
 
  - *run_state*: None
 
@@ -28,17 +28,28 @@
 
  - *plant_input*: choose a setting that has a hardware_set_func
 
- - *timeout*: used to define <b>terminate</b> condition <i>timeout</i> and <i>error_tol_with_timeout</i>, ignored otherwise
+ - *timeout*: The measurement ends after a fixed time.
+Used to define the <b>terminate</b> conditions <i>timeout</i> and <i>error_tol_with_timeout</i>; ignored otherwise.
 
- - *error*: None
+ - *error*: Current relativeerror value
 
- - *error_tol*: used to define <b>terminate</b> condition <i>error_tol</i> and <i>error_tol_with_timeout</i>, ignored otherwise
+ - *error_tol*: Relative error tolerance used to define <b>terminate</b> condition <i>error_tol</i> and <i>error_tol_with_timeout</i>, ignored otherwise
 
- - *terminate*: condition for pid_feedback_control to end.
+ - *window*: The measurement terminates when the error is strictly below the specified <b>error_tol</b> for the specified window of time. Used for terminate conditions <i>error_tol</i> and <i>error_tol_with_timeout</i>. 
 
- - *min_plant_input*: minimum plant input value.
+ - *terminate*: Condition under which pid_feedbac33k_control ends. Choices: 
 
- - *max_plant_input*: maximum plant input value.
+<i>timeout</i>: measurement ends after a fixed time 
+
+<i>indefinite</i>: measurement ends only when manually stopped 
+
+<i>error_tol</i>: measurement ends when the error is below the specified <b>error_tol</b> for the specified <b>window of time</b> 
+
+<i>error_tol_with_timeout</i>:  error_tol or timeout, whichever occurs first.
+
+ - *min_plant_input*: An extra layer to enforce a minimum plant input value to protect your system.
+
+ - *max_plant_input*: An extra layer to enforce a maximum plant input value to protect your system.
 
  - *save_h5*: None
 

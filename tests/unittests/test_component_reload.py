@@ -1,7 +1,7 @@
 import unittest
 import inspect
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from ScopeFoundry.base_app.base_microscope_app import BaseMicroscopeApp
 from ScopeFoundry.base_app.component_reload import stop
@@ -133,17 +133,17 @@ class ReloadStopTests(unittest.TestCase):
 
 class ReloadAppTests(unittest.TestCase):
     def test_reload_returns_replacement_component(self):
-        app = SimpleNamespace()
-        old_component = object()
+        app = SimpleNamespace(dynamic_components=SimpleNamespace(reload=Mock()))
+        old_component = SimpleNamespace(name="test_component")
         replacement = object()
+        app.dynamic_components.reload.return_value = replacement
 
-        with patch(
-            "ScopeFoundry.base_app.component_reload.reload_component",
-            return_value=replacement,
-        ):
-            result = BaseMicroscopeApp._reload_component(app, old_component, "measurement")
+        result = BaseMicroscopeApp._reload_component(app, old_component, "measurement")
 
         self.assertIs(result, replacement)
+        app.dynamic_components.reload.assert_called_once_with(
+            "measurement", "test_component"
+        )
 
     def test_hardware_removal_is_permanent_by_default(self):
         signature = inspect.signature(BaseMicroscopeApp.remove_hardware)

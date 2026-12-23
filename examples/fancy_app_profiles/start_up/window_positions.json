@@ -1,0 +1,67 @@
+{
+    "main": {
+        "geometry": [
+            182,
+            96,
+            1105,
+            797
+        ],
+        "maximized": false,
+        "minimized": false,
+        "fullscreen": false,
+        "col_splitter_sizes": [
+            325,
+            325,
+            423
+        ]
+    },
+    "view_mode": "tab",
+    "log": {
+        "geometry": [
+            0,
+            0,
+            284,
+            278
+        ],
+        "maximized": false,
+        "minimized": false,
+        "fullscreen": false,
+        "z": 0
+    },
+    "console": {
+        "geometry": [
+            0,
+            278,
+            327,
+            256
+        ],
+        "maximized": false,
+        "minimized": false,
+        "fullscreen": false,
+        "z": 1
+    },
+    "measurement/example_2d_scan": {
+        "geometry": [
+            0,
+            300,
+            423,
+            413
+        ],
+        "maximized": false,
+        "minimized": false,
+        "fullscreen": false,
+        "z": 2
+    },
+    "measurement/pid_feedback_control": {
+        "geometry": [
+            0,
+            0,
+            423,
+            692
+        ],
+        "maximized": true,
+        "minimized": false,
+        "fullscreen": false,
+        "z": 3
+    }
+}

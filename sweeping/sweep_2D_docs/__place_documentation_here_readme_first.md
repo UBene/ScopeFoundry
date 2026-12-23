@@ -55,26 +55,6 @@
 
  - *any_setting_1*: None
 
- - *timestamp_repetitions*: number of times data gets collected at each position
-
- - *picam_pp_repetitions*: number of times data gets collected at each position
-
- - *picam_pp_refresh_background_repetitions*: number of times data gets collected at each position
-
- - *picam_pp_refresh_background_slider*: None
-
- - *lightfield_repetitions*: number of times data gets collected at each position
-
- - *powermeter_monitoring_repetitions*: number of times data gets collected at each position
-
- - *power_slider_repetitions*: number of times data gets collected at each position
-
- - *flame_repetitions*: number of times data gets collected at each position
-
- - *correlation_repetitions*: number of times data gets collected at each position
-
- - *lockin_repetitions*: number of times data gets collected at each position
-
  - *any_measurement_0_repetitions*: number of times data gets collected at each position
 
  - *any_measurement_1_repetitions*: number of times data gets collected at each position

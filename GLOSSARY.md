@@ -100,6 +100,24 @@ _Avoid_: HDF5 file, data file
 **Dynamic Component Lifecycle**
 The discovery and persisted state behavior for restoring, adding, renaming, configuring, removing, and rolling back a **Component** after **Application** startup.
 
+**Component Reload**
+A reset that replaces a running **Component** while preserving its kind, name, order, and persistent **Settings**. Runtime-only state belongs to the retired Component and is not transferred.
+
+**Application Initialization Phase**
+An ordered, one-time stage in **Application** startup. A phase assumes the phases required by the selected startup mode are complete.
+
+**Application Core Initialization**
+The first **Application Initialization Phase**, in which the Application establishes its non-visual state and coordination containers without creating UI or Components.
+
+**Application UI Initialization**
+The second **Application Initialization Phase**, in which the Application makes its user interface and UI coordination ready before Components exist.
+
+**Application Component Initialization**
+The final **Application Initialization Phase**, in which the Application adds Components and completes persisted startup state. It follows UI Initialization when the Application has a graphical interface.
+
+**UI-less Application**
+An **Application** instance whose startup mode omits **Application UI Initialization** and runs **Application Component Initialization** directly after **Application Core Initialization**. It uses persisted Settings but has no framework-owned graphical interface or window positions.
+
 **Recommendation**
 A framework-defined or application-defined suggestion that a condition is unresolved and may affect **Application** or project features.
 

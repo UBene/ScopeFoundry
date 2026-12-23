@@ -10,13 +10,18 @@ import warnings
 from collections import OrderedDict
 from functools import partial
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol
-
+from typing import Any, Dict, List, Optional, Protocol, Tuple
 from qtpy import QtCore, QtGui, QtWidgets
 
 from ScopeFoundry import h5_io, ini_io
 from ScopeFoundry.base_app.auto_color import auto_color
-from ScopeFoundry.dynamical_widgets import new_tree_widget, new_widget
+from ScopeFoundry.base_app.console_widget import new_console_widget
+from ScopeFoundry.base_app.logging_widget import LoggingWidget
+from ScopeFoundry.dynamical_widgets import (
+    new_favorites_widget,
+    new_tree_widget,
+    new_widget,
+)
 from ScopeFoundry.dynamical_widgets.tree_widget import SearchField
 from ScopeFoundry.component_collection import ComponentCollection
 from ScopeFoundry.helper_funcs import (
@@ -29,12 +34,13 @@ from ScopeFoundry.helper_funcs import (
     sibling_path,
     get_child_file,
     init_docs_path,
+    get_logger_from_class,
 )
 
 from ScopeFoundry.logged_quantity import LoggedQuantity, LQCollection
 from ScopeFoundry.operations import Operation, Operations
 
-from .base_app import BaseApp
+from .base_app import EventFilter, WRITE_RES, get_missing_component
 from .configuration_handler import ConfigurationHandler
 from .profile_manager import ProfileManager
 from .profile_ui import ProfileUI
@@ -43,7 +49,7 @@ from .state_history_ui import StateHistoryUI
 
 # useful for developing - may cause problems:
 from .base_microscope_app_mdi import Ui_MainWindow
-from .logging_handlers import StatusBarHandler, new_log_file_handler
+from .logging_handlers import HtmlHandler, StatusBarHandler, new_log_file_handler
 from .show_io_report_dialog import show_io_report_dialog
 
 
@@ -75,107 +81,483 @@ class HardwareProtocol(Protocol):
     def disconnect(self): ...
 
 
-class BaseMicroscopeApp(BaseApp):
+class BaseMicroscopeApp(QtCore.QObject):
+    """Application lifecycle supporting normal and UI-less startup."""
+
     name = "ScopeFoundry"
     """The name of the microscope app, default is ScopeFoundry."""
     mdi = True
     """Multiple Document Interface flag. Tells the app whether to include an MDI widget in the app."""
     colorize_components = False
 
-    def __init__(self, argv: List[str] = [], **kwargs: Any) -> None:
+    hardware_added = QtCore.Signal(object)
+    hardware_removed = QtCore.Signal(object)
+    measurement_added = QtCore.Signal(object)
+    measurement_removed = QtCore.Signal(object)
 
-        super().__init__(argv, **kwargs)
+    def __init__(self, argv: Optional[List[str]] = None, **kwargs: Any) -> None:
+        """Initialize from argv, recognizing ``--no-ui`` or ``no_ui=True``."""
+        super().__init__()
+        argv = list(argv or ())
+        argv_no_ui = "--no-ui" in argv
+        argv = [argument for argument in argv if argument != "--no-ui"]
+        self.no_ui = bool(kwargs.pop("no_ui", argv_no_ui))
+        self._initialization_phase = "not_started"
+        self.initialize_core(argv, **kwargs)
+        if not self.no_ui:
+            self.initialize_ui()
+        self.initialize_components()
 
-        self.settings_icon_path = self.icons_path / "settings_logo.png"
-        confirm_close = kwargs.get("confirm_close")
-        if kwargs.get("headless", False):
-            confirm_close = False
-        elif confirm_close is None:
-            confirm_close = self.qtapp.platformName() != "offscreen"
-        self._confirm_close = bool(confirm_close)
+    def _enter_initialization_phase(
+        self, name: str, expected: str, in_progress: str
+    ) -> None:
+        if self._initialization_phase != expected:
+            raise RuntimeError(
+                f"Cannot initialize {name} while lifecycle phase is "
+                f"{self._initialization_phase!r}; expected {expected!r}"
+            )
+        self._initialization_phase = in_progress
 
-        self.implementation_file = get_child_file(self)
-        self.implementation_path = self.implementation_file.parent
-        working_dir = kwargs.get("working_dir")
-        self.working_dir = (
-            Path(working_dir).expanduser().resolve()
-            if working_dir is not None
-            else self.implementation_path
-        )
-        self.working_dir.mkdir(parents=True, exist_ok=True)
-        self.docs_path = self.working_dir / "docs"
-        self.microscope_config_path = (
-            self.implementation_path / f"{self.implementation_file.stem}.scopefoundry"
-        )
-
-        self.configuration_handler = ConfigurationHandler(self)
-        from ScopeFoundry.recommendations import RecommendationEngine
-
+    def initialize_core(
+        self, argv: Optional[List[str]] = None, **kwargs: Any
+    ) -> None:
+        """Build the widget-free application core."""
+        argv = list(argv or ())
+        self._enter_initialization_phase("core", "not_started", "core_in_progress")
         try:
-            associated_project_folder = self.configuration_handler.get_project_folder()
-        except (OSError, ValueError):
-            associated_project_folder = None
-        self.recommendation_engine = RecommendationEngine(
-            project_folder=associated_project_folder,
-            implementation_path=self.implementation_path,
-            application_config_path=self.microscope_config_path,
-            application_entry_path=self.implementation_file,
-            application_name=self.name,
+            self.icons_path = Path(__file__).parent / "icons"
+            headless = kwargs.get("headless", False)
+            self.enable_console = (
+                False if headless else kwargs.get("enable_console", True)
+            )
+            self.enable_html_handler = (
+                False
+                if headless
+                else kwargs.get(
+                    "enable_html_handler",
+                    kwargs.get("enable_html_logging", True),
+                )
+            )
+            self._html_handler = None
+            self._html_log_handler = None
+            self._setup_qtapp(argv)
+            self.q_object = QtCore.QObject()
+            self._setup_logging_core()
+
+            self._subtree_managers_ = []
+            self._widgets_managers_ = []
+            self._setting_paths = {}
+            self.operations = Operations(path="app")
+            self.event_filter = EventFilter(self.qtapp)
+            self.settings = LQCollection(path="app", event_filter=self.event_filter)
+            self.settings.New(
+                "wheel manipulation",
+                dtype=bool,
+                initial=True,
+                description="Allows the mouse wheel to manipulate the values of settings.",
+            )
+            self.event_filter.install_settings(self.settings)
+            self.add_lq_collection_to_settings_path(self.settings)
+
+            self.settings_icon_path = self.icons_path / "settings_logo.png"
+            confirm_close = kwargs.get("confirm_close")
+            if headless or self.no_ui:
+                confirm_close = False
+            elif confirm_close is None:
+                confirm_close = self.qtapp.platformName() != "offscreen"
+            self._confirm_close = bool(confirm_close)
+
+            self.implementation_file = get_child_file(self)
+            self.implementation_path = self.implementation_file.parent
+            working_dir = kwargs.get("working_dir")
+            self.working_dir = (
+                Path(working_dir).expanduser().resolve()
+                if working_dir is not None
+                else self.implementation_path
+            )
+            self.working_dir.mkdir(parents=True, exist_ok=True)
+            self.docs_path = self.working_dir / "docs"
+            self.microscope_config_path = (
+                self.implementation_path
+                / f"{self.implementation_file.stem}.scopefoundry"
+            )
+
+            self.configuration_handler = ConfigurationHandler(self)
+            from ScopeFoundry.recommendations import RecommendationEngine
+
+            try:
+                associated_project_folder = (
+                    self.configuration_handler.get_project_folder()
+                )
+            except (OSError, ValueError):
+                associated_project_folder = None
+            self.recommendation_engine = RecommendationEngine(
+                project_folder=associated_project_folder,
+                implementation_path=self.implementation_path,
+                application_config_path=self.microscope_config_path,
+                application_entry_path=self.implementation_file,
+                application_name=self.name,
+            )
+            self._setup_log_file_handler()
+            self._setup_settings_operations(**kwargs)
+
+            self.hardware: Dict[str, HardwareProtocol] = ComponentCollection()
+            self.measurements: Dict[str, MeasurementProtocol] = ComponentCollection()
+            self.profile_manager = ProfileManager(
+                self,
+                self.working_dir / (self.implementation_file.stem + "_profiles"),
+            )
+            from .component_picker import DynamicComponents
+
+            self.dynamic_components = DynamicComponents(self)
+            history_dir = self.profile_manager.store.profiles_dir / "history"
+            self.state_history = StateHistoryManager(self, history_dir)
+            self.logo_path = str(self.icons_path / "scopefoundry_logo2B_1024.png")
+            self.quickbar = None
+        except Exception:
+            self._initialization_phase = "failed"
+            raise
+        self._initialization_phase = "core"
+
+    def initialize_ui(self) -> None:
+        """Build the UI after the core and before components are created."""
+        if getattr(self, "no_ui", False):
+            raise RuntimeError("Cannot initialize UI for an Application in no-UI mode")
+        self._enter_initialization_phase("ui", "core", "ui_in_progress")
+        try:
+            self.setup_console_widget()
+            self._setup_logging_ui()
+            self.favorites_widget = new_favorites_widget(self)
+            self.favorites_widget.main_widget.setMaximumWidth(300)
+
+            from .recommendations_ui import RecommendationsUI
+
+            self.recommendations_ui = RecommendationsUI(self)
+            self.profile_ui = ProfileUI(self, self.profile_manager)
+            history_dir = self.profile_manager.store.profiles_dir / "history"
+            self.state_history_ui = StateHistoryUI(
+                self,
+                history_dir,
+                manager=self.state_history,
+            )
+            self.profile_ui.history = self.state_history_ui
+            self._install_deferred_setting_ui_actions()
+
+            self._setup_ui_base()
+            self.recommendations_ui.application.refresh_lightweight()
+            self.recommendations_ui.start_update_probe()
+            self._setup_ui_buttons()
+            self._setup_ui_tree_column()
+            self._connect_component_ui_signals()
+            if self.mdi:
+                self._setup_ui_mdi_area()
+            self._setup_ui_menu_bar()
+            self.setup_ui()
+            self._register_operation_shortcuts()
+            self._post_setup_ui_quickaccess()
+            self._setup_ui_logo()
+            self._add_docs_to_help_menu()
+        except Exception:
+            self._initialization_phase = "failed"
+            raise
+        self._initialization_phase = "ui"
+
+    def initialize_components(self) -> None:
+        """Create application components after the UI containers exist."""
+        expected_phase = "core" if self.no_ui else "ui"
+        self._enter_initialization_phase(
+            "components", expected_phase, "components_in_progress"
         )
-        from .recommendations_ui import RecommendationsUI
+        try:
+            self.setup()
+            self.dynamic_components.restore()
+            if self.no_ui:
+                self.profile_manager.initialize_startup_profile_non_interactively(
+                    self._app_implementation_ini_files()
+                )
+            else:
+                self._finalize_component_ui()
+                self.profile_ui.initialize_startup_profile()
+        except Exception:
+            self._initialization_phase = "failed"
+            raise
+        self._initialization_phase = "ready"
 
-        self.recommendations_ui = RecommendationsUI(self)
-        self._setup_log_file_handler()
-        self._setup_settings_operations(**kwargs)
+    def _finalize_component_ui(self) -> None:
+        self.favorites_widget.refresh_widgets()
+        if self.quickbar is not None:
+            self.ui.quickaccess_scrollArea.setVisible(True)
+        self._adjust_quickaccess_scroll_area_size_policies()
 
-        # objects to overwrite and populate with setup function.
-        self.hardware: Dict[str, HardwareProtocol] = ComponentCollection()
-        self.measurements: Dict[str, MeasurementProtocol] = ComponentCollection()
-        self.profile_manager = ProfileManager(
-            self,
-            self.working_dir / (self.implementation_file.stem + "_profiles"),
+    def _app_implementation_ini_files(self) -> List[Path]:
+        return sorted(
+            path
+            for path in self.implementation_path.glob("*.ini")
+            if path.is_file() and path.name != "tools_defaults.ini"
         )
-        self.profile_ui = ProfileUI(self, self.profile_manager)
-        history_dir = self.profile_manager.store.profiles_dir / "history"
-        self.state_history = StateHistoryManager(self, history_dir)
-        self.state_history_ui = StateHistoryUI(
-            self,
-            history_dir,
-            manager=self.state_history,
+
+    def _ui_only_call_unavailable(self, operation: str) -> bool:
+        if not self.no_ui:
+            return False
+        warnings.warn(
+            f"{operation} is unavailable for a UI-less Application.",
+            RuntimeWarning,
+            stacklevel=2,
         )
-        self.profile_ui.history = self.state_history_ui
-        self.logo_path = str(self.icons_path / "scopefoundry_logo2B_1024.png")
-        self.quickbar = None  # also with self.add_quickbar
+        return True
 
-        self.setup()
+    def _setup_qtapp(self, argv: List[str]) -> None:
+        self.qtapp = QtWidgets.QApplication.instance()
+        if not self.qtapp:
+            self.qtapp = QtWidgets.QApplication(argv)
+        self.qtapp.setApplicationName(self.name)
 
-        from .component_picker import DynamicComponents
+    @property
+    def this_path(self) -> Path:
+        return Path(__file__).parent.parent
 
-        self.dynamic_components = DynamicComponents(self)
-        self._setup_ui_base()
-        self.recommendations_ui.application.refresh_lightweight()
-        self.recommendations_ui.start_update_probe()
-        self._setup_ui_buttons()
-        self._setup_ui_tree_column()
-        if self.mdi:
-            self._setup_ui_mdi_area()
-        self._setup_ui_menu_bar()
-        self.setup_ui()  # child may overrite
-        self._register_operation_shortcuts()
-        self._post_setup_ui_quickaccess()
-        self._setup_ui_logo()
-        self._add_docs_to_help_menu()
-        self.dynamic_components.restore()
-        self.profile_ui.initialize_startup_profile()
+    @property
+    def this_filename(self) -> str:
+        return Path(__file__).name
 
-        # self.snippets = {}
-        # self.descriptive_snippets = ()
+    def setup_dark_mode_option(self, dark_mode: bool = None) -> None:
+        if hasattr(self.qtapp.styleHints(), "setColorScheme") and dark_mode is None:
+            choices = QtCore.Qt.ColorScheme
+            initial = QtCore.Qt.ColorScheme.Unknown.value
+            self.settings.New(
+                name="dark_mode",
+                dtype=int,
+                choices=choices,
+                initial=initial,
+                description=f"<i>{QtCore.Qt.ColorScheme.Unknown.name}</i> let the operating system decide",
+            ).add_listener(self.set_color_scheme, argtype=int)
+        elif dark_mode:
+            warnings.warn(
+                "dark mode selection only available with Qt6.8+: pip install PyQt6 or pip install --upgrade PyQt6. trying to use qdarkmode",
+                RuntimeWarning,
+            )
+            try:
+                import qdarktheme
+
+                self.qtapp.setStyleSheet(
+                    self.qtapp.styleSheet() + qdarktheme.load_stylesheet("dark")
+                )
+            except Exception as err:
+                warnings.warn(
+                    "trying to use qdarkmode failed. pip install pyqtdarkmode",
+                    RuntimeWarning,
+                )
+                print(f"qdarkmode unavailable: {err}")
+        else:
+            warnings.warn(
+                "dark mode selection only available with Qt6.8+: pip install PyQt6 or pip install --upgrade PyQt6",
+                RuntimeWarning,
+            )
+
+    def set_color_scheme(self, choice: int) -> None:
+        scheme = {c.value: c for c in QtCore.Qt.ColorScheme}[choice]
+        self.qtapp.styleHints().setColorScheme(scheme)
+
+    def close(self) -> None:
+        on_close = getattr(self, "on_close", None)
+        if callable(on_close):
+            on_close()
+
+        root_logger = logging.getLogger()
+        handlers = (
+            getattr(self, "_html_handler", None),
+            getattr(self, "_html_log_handler", None),
+            getattr(self, "log_file_handler", None),
+        )
+        for handler in dict.fromkeys(
+            handler for handler in handlers if handler is not None
+        ):
+            root_logger.removeHandler(handler)
+            handler.close()
+
+        if not self.no_ui:
+            for widget_name in ("console_widget", "logging_widget", "ui"):
+                widget = getattr(self, widget_name, None)
+                if widget is not None:
+                    close_event_eater = getattr(widget, "closeEventEater", None)
+                    if close_event_eater is not None:
+                        widget.removeEventFilter(close_event_eater)
+                    widget.close()
+                    widget.deleteLater()
+            self.qtapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+            self.qtapp.processEvents()
+
+    def exec_(self) -> int:
+        return self.qtapp.exec_()
+
+    def setup_console_widget(self, kernel: Any = None) -> QtWidgets.QWidget:
+        if self._ui_only_call_unavailable("Creating a console widget"):
+            return None
+        if not self.enable_console:
+            self.console_widget = QtWidgets.QWidget()
+            self.console_widget.setWindowIcon(
+                QtGui.QIcon(str(self.icons_path / "console_logo.png"))
+            )
+            return self.console_widget
+        try:
+            self.console_widget = new_console_widget(self, kernel)
+        except Exception as err:
+            print(f"failed to setup console widget {err}")
+            self.console_widget = QtWidgets.QWidget()
+        self.console_widget.setWindowIcon(
+            QtGui.QIcon(str(self.icons_path / "console_logo.png"))
+        )
+        return self.console_widget
+
+    def _setup_logging_core(self) -> None:
+        self.log = get_logger_from_class(self)
+        self.log.setLevel(logging.INFO)
+        logging.basicConfig(level=logging.WARN)
+        logging.getLogger("traitlets").setLevel(logging.WARN)
+        logging.getLogger("ipykernel.inprocess").setLevel(logging.WARN)
+        logging.getLogger("LoggedQuantity").setLevel(logging.WARN)
+        logging.getLogger("PyQt5").setLevel(logging.WARN)
+
+    def _setup_logging_ui(self) -> None:
+        if self.no_ui:
+            return
+        self.logging_widget = LoggingWidget()
+        self.logging_widget.setWindowIcon(
+            QtGui.QIcon(str(self.icons_path / "log_logo.png"))
+        )
+        if self.enable_html_handler:
+            handler = HtmlHandler(level=logging.DEBUG)
+            handler.new_log_signal.connect(self.logging_widget.on_new_log)
+            logging.getLogger().addHandler(handler)
+            self._html_handler = handler
+            self._html_log_handler = handler
+
+    def setup_logging(self) -> None:
+        """Initialize logging and its UI widget."""
+        if not hasattr(self, "log"):
+            self._setup_logging_core()
+        if self._ui_only_call_unavailable("Creating logging UI"):
+            return
+        self._setup_logging_ui()
+
+    def settings_save_ini_ask(self, dir: str = None, save_ro: bool = True) -> str:
+        if self._ui_only_call_unavailable("Selecting a Settings file to save"):
+            return ""
+        fname, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self.ui, caption="Save Settings", dir="", filter="Settings (*.ini)"
+        )
+        if fname:
+            self.settings_save_ini(fname, save_ro=save_ro)
+        return fname
+
+    def settings_load_ini_ask(self, dir: str = None) -> str:
+        if self._ui_only_call_unavailable("Selecting a Settings file to load"):
+            return ""
+        fname, _ = QtWidgets.QFileDialog.getOpenFileName(None, "Settings (*.ini)")
+        if fname:
+            self.settings_load_ini(fname)
+        return fname
+
+    def on_new_subtree(self, subtree) -> None:
+        pass
+
+    def on_right_click(self) -> None:
+        pass
+
+    def add_lq_collection_to_settings_path(self, settings: LQCollection) -> None:
+        settings.q_object.lq_added.connect(self.add_setting_path)
+        settings.q_object.lq_removed.connect(self.remove_setting_path)
+        for lq in settings.as_dict().values():
+            self.add_setting_path(lq)
+
+    def remove_lq_collection_from_settings_path(
+        self, settings: LQCollection
+    ) -> None:
+        settings.q_object.lq_added.disconnect(self.add_setting_path)
+        settings.q_object.lq_removed.disconnect(self.remove_setting_path)
+        for lq in settings.as_dict().values():
+            self.remove_setting_path(lq)
+
+    def write_setting(self, path: str, value: Any) -> WRITE_RES:
+        lq = self.get_lq(path)
+        if lq is None:
+            return WRITE_RES.MISSING
+        lq.update_value(value)
+        return WRITE_RES.SUCCESS
+
+    def write_setting_safe(
+        self, path: str, value: Any, error_msgs: Dict[str, Any] = None
+    ) -> WRITE_RES:
+        lq = self.get_lq(path)
+        if lq is None:
+            if get_missing_component(self, path) is not None:
+                return WRITE_RES.MISSING_COMPONENT
+            return WRITE_RES.MISSING
+        if lq.protected and self._skip_protected_settings():
+            return WRITE_RES.PROTECTED
+        try:
+            lq.update_value(value)
+            return WRITE_RES.SUCCESS
+        except Exception as error:
+            self.log.error("Error writing setting %s: %s", path, error)
+            if error_msgs is not None:
+                error_msgs[path] = str(error)
+            return WRITE_RES.ERROR
+
+    def write_settings_safe(
+        self, settings: Dict[str, Any]
+    ) -> Tuple[Dict[str, WRITE_RES], Dict[str, str]]:
+        report = {}
+        error_msgs = {}
+        connected_lqs = {}
+        deferred = {}
+        for path, lq in settings.items():
+            if path.endswith("/connected"):
+                connected_lqs[path] = lq
+            elif (
+                (setting := self.get_lq(path)) is not None
+                and setting.set_before_connection
+            ):
+                report[path] = self.write_setting_safe(path, lq, error_msgs)
+            else:
+                deferred[path] = lq
+        for path, value in connected_lqs.items():
+            report[path] = self.write_setting_safe(path, value, error_msgs)
+        for path, value in deferred.items():
+            report[path] = self.write_setting_safe(path, value, error_msgs)
+        return report, error_msgs
+
+    def settings_save_dict(self, fname: str, settings: Dict[str, Any]) -> None:
+        ini_io.save_settings(fname, settings)
+
+    def propose_settings_values(
+        self, name: str, settings: Dict[str, Any]
+    ) -> None:
+        for path, value in settings.items():
+            lq = self.get_lq(path)
+            if lq is None:
+                continue
+            lq.propose_value(name, value)
+        self.log.info("proposed values %s", name)
+
+    def add_operation(
+        self,
+        name: str,
+        op_func,
+        description: str = "",
+        icon_path: str = "",
+        keyboard_shortcut: str = None,
+    ) -> None:
+        self.operations.new(
+            name, op_func, description, icon_path, keyboard_shortcut
+        )
+
+    def remove_operation(self, name: str) -> None:
+        self.operations.remove(name)
 
     def _register_operation_shortcuts(self) -> None:
         """QShortcut needs a widget parent, available once the main window exists."""
         self.operations.set_shortcut_parent(self.ui)
-        for component in (*self.hardware.values(), *self.measurements.values()):
-            component.operations.set_shortcut_parent(self.ui)
 
     def load_microscope_config(self) -> Dict[str, Any]:
         return self.configuration_handler.load_config()
@@ -184,6 +566,8 @@ class BaseMicroscopeApp(BaseApp):
         self.configuration_handler.save_config(config)
 
     def get_application_recommendations(self):
+        if self.no_ui:
+            return self.recommendation_engine.get_recommendations()
         return self.recommendations_ui.application.refresh()
 
     def query_feature_availability(self, feature_id: str):
@@ -206,15 +590,29 @@ class BaseMicroscopeApp(BaseApp):
         return self.configuration_handler.skip_protected_settings
 
     def setup(self) -> None:
-        """Override to add Hardware and Measurement Components"""
+        """Override to add Hardware and Measurement Components after the UI exists."""
         pass
 
     def setup_ui(self) -> None:
-        """Optional override to set up ui elements after default ui is built"""
+        """Optional override to set up UI elements before Components are added."""
         pass
 
     def add_setting_path(self, lq: LoggedQuantity) -> None:
-        super().add_setting_path(lq)
+        self._setting_paths[lq.path] = lq
+        self._install_setting_ui_actions(lq)
+
+    def _install_setting_ui_actions(self, lq: LoggedQuantity) -> None:
+        if hasattr(self, "favorites_widget") and not any(
+            len(action) >= 2 and action[-2] == "add to favorites"
+            for action in lq.actions
+        ):
+            lq.actions.append(
+                (
+                    QtGui.QIcon(str(self.icons_path / "favorite.png")),
+                    "add to favorites",
+                    partial(self.favorites_widget.add_lq_path, lq.path),
+                )
+            )
         if not hasattr(self, "profile_ui"):
             return
         profile_action_text = "Save current value to profile..."
@@ -252,12 +650,72 @@ class BaseMicroscopeApp(BaseApp):
                 self._save_ui_lq_change_snapshot, argtype=(str, object, object)
             )
 
+    def _install_deferred_setting_ui_actions(self) -> None:
+        for lq in self._setting_paths.values():
+            self._install_setting_ui_actions(lq)
+
     def remove_setting_path(self, lq: LoggedQuantity) -> None:
         if self._save_ui_lq_change_snapshot in lq.ui_listeners:
             lq.remove_listener_ui(
                 self._save_ui_lq_change_snapshot, argtype=(str, object, object)
             )
-        super().remove_setting_path(lq)
+        self._setting_paths.pop(lq.path, None)
+
+    def _connect_component_ui_signals(self) -> None:
+        self.hardware_added.connect(self._on_hardware_added_ui)
+        self.hardware_removed.connect(self._on_hardware_removed_ui)
+        self.measurement_added.connect(self._on_measurement_added_ui)
+        self.measurement_removed.connect(self._on_measurement_removed_ui)
+
+    def _on_hardware_added_ui(self, hw: HardwareProtocol) -> None:
+        from ScopeFoundry.dynamical_widgets.tree_widget import SubtreeManager
+
+        index = len(self.hardware) - 1 - list(self.hardware).index(hw.name)
+        SubtreeManager(self.hw_tree, hw, index=index)
+        hw.operations.set_shortcut_parent(self.ui)
+
+    def _on_hardware_removed_ui(self, hw: HardwareProtocol) -> None:
+        for subtree_manager in list(hw._subtree_managers_):
+            subtree_manager.cleanup()
+        hw._subtree_managers_.clear()
+
+    def _on_measurement_added_ui(self, measure: MeasurementProtocol) -> None:
+        from ScopeFoundry.dynamical_widgets.tree_widget import SubtreeManager
+
+        index = len(self.measurements) - 1 - list(self.measurements).index(
+            measure.name
+        )
+        SubtreeManager(self.mm_tree, measure, index=index)
+        measure.operations.set_shortcut_parent(self.ui)
+
+    def _on_measurement_removed_ui(self, measure: MeasurementProtocol) -> None:
+        for subtree_manager in list(measure._subtree_managers_):
+            subtree_manager.cleanup()
+        measure._subtree_managers_.clear()
+
+        for show_btn in measure._show_btns:
+            show_btn.deleteLater()
+        measure._show_btns.clear()
+
+        name = measure.name
+        if name in self._loaded_measure_uis:
+            ui = self._loaded_measure_uis[name]
+            if ui:
+                if self.mdi and getattr(measure, "subwin", None):
+                    self.ui.mdiArea.removeSubWindow(measure.subwin)
+                    measure.subwin.deleteLater()
+                    measure.subwin = None
+                else:
+                    ui.close()
+                    ui.deleteLater()
+            del self._loaded_measure_uis[name]
+
+        self._measure_menu_actions.pop(name, None)
+        self._pending_win_states.pop(name, None)
+        for action in self.ui.menuWindow.actions():
+            if action.text() == name:
+                self.ui.menuWindow.removeAction(action)
+                break
 
     @QtCore.Slot(str, object, object)
     def _save_ui_lq_change_snapshot(
@@ -331,30 +789,11 @@ class BaseMicroscopeApp(BaseApp):
         return self._reload_component(self.measurements[name], "measurement")
 
     def _reload_component(self, component, kind):
-        from .component_reload import reload_component
-
-        if getattr(self, "_component_reload_in_progress", False):
-            raise RuntimeError("Another component is already being reloaded")
-        self._component_reload_in_progress = True
-        try:
-            return reload_component(self, component, kind)
-        finally:
-            self._component_reload_in_progress = False
+        return self.dynamic_components.reload(kind, component.name)
 
     def _reload_component_from_ui(self, component, kind):
         try:
-            collection = self.hardware if kind == "hardware" else self.measurements
-            if (
-                component.name not in collection
-                or collection[component.name] is not component
-            ):
-                raise ValueError(
-                    f"{kind.title()} {component.name!r} is no longer registered"
-                )
-            if kind == "hardware":
-                replacement = self.reload_hardware(component.name)
-            elif kind == "measurement":
-                replacement = self.reload_measurement(component.name)
+            replacement = self._reload_component(component, kind)
         except Exception as error:
             self.log.exception("Could not reload component %s", component.name)
             QtWidgets.QMessageBox.warning(
@@ -372,7 +811,7 @@ class BaseMicroscopeApp(BaseApp):
         logging.getLogger().addHandler(self.log_file_handler)
 
     def _setup_ui_base(self) -> None:
-        """gets called before setup gets called. Could probabliy be called after but this might"""
+        """Load the main window and initialize its UI containers."""
         if not hasattr(self, "ui_filename"):
             self.ui_filename = sibling_path(__file__, "base_microscope_app_mdi.ui")
 
@@ -407,6 +846,8 @@ class BaseMicroscopeApp(BaseApp):
             self.qtapp.setStyleSheet(self.qtapp.styleSheet() + file.read())
 
     def show_status_bar_msg(self, msg: str, timeout: int = 2000) -> None:
+        if self._ui_only_call_unavailable("Status-bar messages"):
+            return
         self.ui.statusbar.showMessage(msg, timeout)
 
     def _setup_ui_buttons(self) -> None:
@@ -511,12 +952,6 @@ class BaseMicroscopeApp(BaseApp):
 
         self.logging_subwin = self.add_mdi_subwin(self.logging_widget, "Log")
         self.console_subwin = self.add_mdi_subwin(self.console_widget, "Console")
-
-        for name, measure in self.measurements.items():
-            if measure.settings["hidden"]:
-                continue
-            self.log.debug(f"setting up figure for measurement {name}")
-            self.load_measure_ui(measure)
 
     def _on_measure_hidden_changed(self, measure: MeasurementProtocol, hidden) -> None:
         """Hiding only hides the window; ui and subwin stay alive."""
@@ -736,19 +1171,21 @@ class BaseMicroscopeApp(BaseApp):
 
     def show(self) -> None:
         """Tells Qt to show the user interface"""
-        # self.ui.exec_()
+        if self._ui_only_call_unavailable("Showing the main window"):
+            return
         self.ui.show()
-
-    def __del__(self) -> None:
-        self.ui = None
 
     def set_subwindow_mode(self) -> None:
         """Switches Multiple Document Interface to Subwindowed viewing mode."""
+        if self._ui_only_call_unavailable("Changing the UI view mode"):
+            return
         self.ui.mdiArea.setViewMode(QtWidgets.QMdiArea.ViewMode.SubWindowView)
         self._update_view_mode_action()
 
     def set_tab_mode(self) -> None:
         """Switches Multiple Document Interface to Tabbed viewing mode."""
+        if self._ui_only_call_unavailable("Changing the UI view mode"):
+            return
         self.ui.mdiArea.setViewMode(QtWidgets.QMdiArea.ViewMode.TabbedView)
         self._update_view_mode_action()
 
@@ -780,6 +1217,9 @@ class BaseMicroscopeApp(BaseApp):
         )
 
     def toggle_view_mode(self) -> None:
+        if self.no_ui:
+            self._ui_only_call_unavailable("Changing the UI view mode")
+            return
         if self.ui.mdiArea.viewMode() == QtWidgets.QMdiArea.ViewMode.TabbedView:
             self.set_subwindow_mode()
         else:
@@ -787,15 +1227,21 @@ class BaseMicroscopeApp(BaseApp):
 
     def tile_layout(self) -> None:
         """Tiles subwindows in user interface. Specifically in the Multi Document Interface."""
+        if self._ui_only_call_unavailable("Tiling UI windows"):
+            return
         self.set_subwindow_mode()
         self.ui.mdiArea.tileSubWindows()
 
     def cascade_layout(self) -> None:
         """Cascades subwindows in user interface. Specifically in the Multi Document Interface."""
+        if self._ui_only_call_unavailable("Cascading UI windows"):
+            return
         self.set_subwindow_mode()
         self.ui.mdiArea.cascadeSubWindows()
 
     def bring_measure_ui_to_front(self, measure: MeasurementProtocol) -> None:
+        if self._ui_only_call_unavailable("Showing a Measurement UI"):
+            return
         self.load_measure_ui(measure)
         ui = self._loaded_measure_uis.get(measure.name, None)
         if ui is None:
@@ -807,6 +1253,8 @@ class BaseMicroscopeApp(BaseApp):
 
     def load_measure_ui(self, measure: MeasurementProtocol) -> QtWidgets.QWidget:
         """Idempotently builds the ui (and, with mdi, its subwindow) of *measure*."""
+        if self._ui_only_call_unavailable("Loading a Measurement UI"):
+            return None
         name = measure.name
         if name not in self._loaded_measure_uis:
             measure.setup_figure()
@@ -830,6 +1278,8 @@ class BaseMicroscopeApp(BaseApp):
         return ui
 
     def bring_mdi_subwin_to_front(self, subwin: QtWidgets.QMdiSubWindow) -> None:
+        if self._ui_only_call_unavailable("Showing an MDI subwindow"):
+            return
         view_mode = self.ui.mdiArea.viewMode()
         if view_mode == QtWidgets.QMdiArea.ViewMode.SubWindowView:
             subwin.showNormal()
@@ -841,6 +1291,8 @@ class BaseMicroscopeApp(BaseApp):
     def add_mdi_subwin(
         self, widget: QtWidgets.QWidget, name: str, color: QtGui.QColor = None
     ) -> QtWidgets.QMdiSubWindow:
+        if self._ui_only_call_unavailable("Adding an MDI subwindow"):
+            return None
         mdiArea: QtWidgets.QMdiArea = self.ui.mdiArea
 
         scroll = QtWidgets.QScrollArea()
@@ -956,6 +1408,8 @@ class BaseMicroscopeApp(BaseApp):
 
     def snap_mdi_subwin(self, subwin: QtWidgets.QMdiSubWindow, side: str) -> None:
         """Resize subwin to fill one half of the MDI area."""
+        if self._ui_only_call_unavailable("Snapping an MDI subwindow"):
+            return
         area = self.ui.mdiArea.viewport().rect()
         w, h = area.width(), area.height()
         rects = {
@@ -969,6 +1423,8 @@ class BaseMicroscopeApp(BaseApp):
         subwin.raise_()
 
     def add_quickbar(self, widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
+        if self._ui_only_call_unavailable("Adding a quickbar"):
+            return None
         self.ui.quickaccess_scrollArea.setVisible(True)
         self.ui.quickaccess_scrollArea.show()
         self.ui.quickaccess_layout.addWidget(widget)
@@ -1024,12 +1480,9 @@ class BaseMicroscopeApp(BaseApp):
         self.hardware.add(hw.name, hw)
 
         self.add_lq_collection_to_settings_path(hw.settings)
-
-        if hasattr(self, "hw_tree"):
-            from ScopeFoundry.dynamical_widgets.tree_widget import SubtreeManager
-
-            SubtreeManager(self.hw_tree, hw)
-            hw.operations.set_shortcut_parent(self.ui)
+        signal = getattr(self, "hardware_added", None)
+        if signal is not None:
+            signal.emit(hw)
 
         return hw
 
@@ -1048,23 +1501,22 @@ class BaseMicroscopeApp(BaseApp):
             self.log.info(f"Disconnecting {name} before removal")
             hw.settings["connected"] = False
 
-        for subtree_manager in list(hw._subtree_managers_):
-            subtree_manager.cleanup()
-        hw._subtree_managers_.clear()
-
         for widget_manager in list(hw._widgets_managers_):
             if hasattr(widget_manager, "deleteLater"):
                 widget_manager.deleteLater()
         hw._widgets_managers_.clear()
 
-        self.remove_lq_collection_from_settings_path(hw.settings)
-        hw.operations.clear_shortcuts()
-        hw.teardown()
-
         if del_entry:
             del self.hardware[name]
         else:
             self.hardware.tombstone(name)
+        signal = getattr(self, "hardware_removed", None)
+        if signal is not None:
+            signal.emit(hw)
+
+        self.remove_lq_collection_from_settings_path(hw.settings)
+        hw.operations.clear_shortcuts()
+        hw.teardown()
 
         if not getattr(self, "_component_reload_in_progress", False):
             self.dynamic_components.removed("hardware", name)
@@ -1126,13 +1578,14 @@ class BaseMicroscopeApp(BaseApp):
             measure._hidden_change_callback
         )
 
-        if hasattr(self, "mm_tree"):
-            from ScopeFoundry.dynamical_widgets.tree_widget import SubtreeManager
-
-            SubtreeManager(self.mm_tree, measure)
-            measure.operations.set_shortcut_parent(self.ui)
-
-        if self.mdi and hasattr(self, "ui") and not measure.settings["hidden"]:
+        signal = getattr(self, "measurement_added", None)
+        if signal is not None:
+            signal.emit(measure)
+        if (
+            not getattr(self, "no_ui", False)
+            and self.mdi
+            and not measure.settings["hidden"]
+        ):
             self.load_measure_ui(measure)
 
         return measure
@@ -1186,46 +1639,23 @@ class BaseMicroscopeApp(BaseApp):
         ):
             measure.q_object.display_update_timer.stop()
 
-        for subtree_manager in list(measure._subtree_managers_):
-            subtree_manager.cleanup()
-        measure._subtree_managers_.clear()
-
         for widget_manager in list(measure._widgets_managers_):
             if hasattr(widget_manager, "deleteLater"):
                 widget_manager.deleteLater()
         measure._widgets_managers_.clear()
 
-        for show_btn in measure._show_btns:
-            show_btn.deleteLater()
-        measure._show_btns.clear()
-
-        if name in self._loaded_measure_uis:
-            ui = self._loaded_measure_uis[name]
-            if ui:
-                if self.mdi and getattr(measure, "subwin", None):
-                    self.ui.mdiArea.removeSubWindow(measure.subwin)
-                    measure.subwin.deleteLater()
-                    measure.subwin = None
-                else:
-                    ui.close()
-                    ui.deleteLater()
-            del self._loaded_measure_uis[name]
-
-        self._measure_menu_actions.pop(name, None)
-        self._pending_win_states.pop(name, None)
-        for action in self.ui.menuWindow.actions():
-            if action.text() == name:
-                self.ui.menuWindow.removeAction(action)
-                break
+        if del_entry:
+            del self.measurements[name]
+        else:
+            self.measurements.tombstone(name)
+        signal = getattr(self, "measurement_removed", None)
+        if signal is not None:
+            signal.emit(measure)
 
         self.remove_lq_collection_from_settings_path(measure.settings)
         measure.operations.clear_shortcuts()
         measure.teardown()
 
-        if del_entry:
-            del self.measurements[name]
-        else:
-            self.measurements.tombstone(name)
         if (
             hasattr(self, "dynamic_components")
             and not getattr(self, "_component_reload_in_progress", False)
@@ -1240,6 +1670,8 @@ class BaseMicroscopeApp(BaseApp):
         lq_paths_lists=(),
         operation_paths=(),
     ) -> None:
+        if self._ui_only_call_unavailable("Adding favorites"):
+            return
         self.favorites_widget.add_lq_paths(lq_paths)
         self.favorites_widget.add_lq_paths_lists(lq_paths_lists)
         self.favorites_widget.add_operation_paths(operation_paths)
@@ -1313,6 +1745,8 @@ class BaseMicroscopeApp(BaseApp):
 
     def settings_select_file_dialog(self) -> str:
         """Open the standard settings file picker and return its selection."""
+        if self._ui_only_call_unavailable("Selecting a Settings file"):
+            return ""
         fname, _selected_filter = QtWidgets.QFileDialog.getOpenFileName(
             self.ui, "Open Settings file", "", "Settings File (*.ini *.h5)"
         )
@@ -1337,7 +1771,9 @@ class BaseMicroscopeApp(BaseApp):
         report, error_msgs = self.write_settings_safe(settings)
         self._report = report  # _report for test purpose
 
-        if show_report:
+        if show_report and self.no_ui:
+            self._ui_only_call_unavailable("Showing the Settings load report")
+        elif show_report:
             show_io_report_dialog(
                 fname, report, self.settings_load_ini, error_msgs, self
             )
@@ -1365,7 +1801,9 @@ class BaseMicroscopeApp(BaseApp):
         report, error_msgs = self.write_settings_safe(settings)
         self._report = report  # _report for test purpose
 
-        if show_report:
+        if show_report and self.no_ui:
+            self._ui_only_call_unavailable("Showing the Settings load report")
+        elif show_report:
             show_io_report_dialog(
                 fname, report, self.settings_load_h5, error_msgs, self
             )
@@ -1393,6 +1831,8 @@ class BaseMicroscopeApp(BaseApp):
 
     def settings_save_dialog(self) -> None:
         """Opens a save as ini dialogue in the app user interface."""
+        if self._ui_only_call_unavailable("Showing the Settings save dialog"):
+            return
         fname, selectedFilter = QtWidgets.QFileDialog.getSaveFileName(
             self.ui, "Save Settings file", "", "Settings File (*.ini)"
         )
@@ -1401,6 +1841,8 @@ class BaseMicroscopeApp(BaseApp):
 
     def settings_load_dialog(self) -> str:
         """Select and load a settings file using the standard file picker."""
+        if self._ui_only_call_unavailable("Showing the Settings load dialog"):
+            return ""
         fname = self.settings_select_file_dialog()
         if not fname:
             return ""
@@ -1547,6 +1989,8 @@ class BaseMicroscopeApp(BaseApp):
     def set_window_positions(
         self, positions: Dict[str, Any], adjust_main_window_size: bool = True
     ) -> None:
+        if self._ui_only_call_unavailable("Restoring window positions"):
+            return
         restore_win_state = self._restore_win_state
 
         if not self.mdi:
@@ -1608,6 +2052,8 @@ class BaseMicroscopeApp(BaseApp):
         self._suppress_subwin_scaling = False
 
     def get_window_positions(self) -> Dict[str, Any]:
+        if self._ui_only_call_unavailable("Reading window positions"):
+            return {}
         positions = OrderedDict()
         stacking = (
             self.ui.mdiArea.subWindowList(QtWidgets.QMdiArea.WindowOrder.StackingOrder)
@@ -1650,6 +2096,8 @@ class BaseMicroscopeApp(BaseApp):
         return positions
 
     def save_window_positions_json(self, fname: str) -> None:
+        if self._ui_only_call_unavailable("Saving window positions"):
+            return
         positions = self.get_window_positions()
         self.save_window_positions_file(fname, positions)
 
@@ -1669,10 +2117,14 @@ class BaseMicroscopeApp(BaseApp):
     def load_window_positions_json(
         self, fname: str, adjust_main_window_size: bool = True
     ) -> None:
+        if self._ui_only_call_unavailable("Loading window positions"):
+            return
         positions = self.read_window_positions_file(fname)
         self.set_window_positions(positions, adjust_main_window_size)
 
     def window_positions_load_dialog(self) -> None:
+        if self._ui_only_call_unavailable("Selecting a window-position file"):
+            return
         fname, selectedFilter = QtWidgets.QFileDialog.getOpenFileName(
             self.ui, "Open Window Position file", "", "position File (*.json)"
         )
@@ -1680,6 +2132,8 @@ class BaseMicroscopeApp(BaseApp):
 
     def window_positions_save_dialog(self) -> None:
         """Opens a save as ini dialogue in the app user interface."""
+        if self._ui_only_call_unavailable("Saving a window-position file"):
+            return
         fname, selectedFilter = QtWidgets.QFileDialog.getSaveFileName(
             self.ui, "Save Window Position file", "", "position File (*.json)"
         )
@@ -1688,6 +2142,8 @@ class BaseMicroscopeApp(BaseApp):
 
     def load_measurement_data_dialog(self) -> None:
         """Opens a load measurement data dialogue in the app user interface"""
+        if self._ui_only_call_unavailable("Selecting measurement data"):
+            return
         fname, selectedFilter = QtWidgets.QFileDialog.getOpenFileName(
             self.ui,
             "Open Measurement Data file",
@@ -1725,6 +2181,8 @@ class BaseMicroscopeApp(BaseApp):
         QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
 
     def on_about(self) -> None:
+        if self._ui_only_call_unavailable("Showing About ScopeFoundry"):
+            return
         with open(self.this_path / "README.md") as f:
             markdown = f.read().replace(
                 "ScopeFoundry", f"ScopeFoundry ({get_scopefoundry_version()})", 1
@@ -1798,6 +2256,8 @@ class BaseMicroscopeApp(BaseApp):
         self.bring_measure_ui_to_front(measure)
 
     def show_app_settings(self, tab: Optional[str] = None) -> None:
+        if self._ui_only_call_unavailable("Showing Application Preferences"):
+            return
         if hasattr(self, "recommendations_ui"):
             self.recommendations_ui.application.refresh_lightweight()
             self.recommendations_ui.update_preferences_indicator()

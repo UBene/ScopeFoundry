@@ -200,6 +200,7 @@ class SubtreeManager:
         obj: SubtreeAbleObj,
         include=None,
         exclude=None,
+        index=0,
     ) -> None:
         self.name = obj.name
         self.settings = obj.settings
@@ -214,7 +215,7 @@ class SubtreeManager:
         self.settings_items = {}
         self.operation_items = {}
 
-        self.header_item = SFQTreeWidgetItem(tree_widget, [obj.name, ""])
+        self.header_item = SFQTreeWidgetItem([obj.name, ""])
         header_bg = getattr(obj, "color", None)
         if header_bg is not None:
             header_fg = QtGui.QColor("white")
@@ -226,11 +227,14 @@ class SubtreeManager:
                 self.header_item.setFont(col, header_font)
         self.tree_widget = tree_widget  # the widget where instance lives
 
+        tree_widget.insertTopLevelItem(
+            max(0, min(index, tree_widget.topLevelItemCount())),
+            self.header_item,
+        )
+        self.header_item.obj = obj
         if hasattr(obj, "on_new_subtree"):
             obj.on_new_subtree(self)
         obj._subtree_managers_.append(self)
-
-        tree_widget.insertTopLevelItem(0, self.header_item)
         update_settings(
             self.settings,
             self.header_item,
@@ -245,7 +249,6 @@ class SubtreeManager:
             self.include,
             self.exclude,
         )
-        self.header_item.obj = obj
         self._hidden_lq = None
         if "hidden" in self.settings:
             self._hidden_lq = self.settings.get_lq("hidden")
@@ -350,7 +353,7 @@ def update_operations(
         if op_name in children.keys():
             continue
         op_button = operations.new_button(op_name)
-        new_item = QtWidgets.QTreeWidgetItem(root_item, [op_name, ""])
+        new_item = QtWidgets.QTreeWidgetItem([op_name, ""])
         new_item.setData(0, QtCore.Qt.UserRole, f"{operations.path}/{op_name}")
         children[op_name] = new_item
         root_item.addChild(new_item)
@@ -395,7 +398,7 @@ def update_settings(
         layout.setSpacing(0)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        new_item = SFQTreeWidgetItem(root_item, [lqname, ""])
+        new_item = SFQTreeWidgetItem([lqname, ""])
         new_item.obj = lq
 
         children[lqname] = new_item

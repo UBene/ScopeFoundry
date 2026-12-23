@@ -5,12 +5,7 @@ import ast
 import inspect
 import sys
 from typing import Type, Union
-from contextlib import contextmanager
 from pathlib import Path
-
-
-from ScopeFoundry.component_construction import ComponentConstruction
-from ScopeFoundry import HardwareComponent, Measurement
 
 
 def _literal(node):
@@ -140,82 +135,3 @@ def stop(component, kind) -> bool:
     time.sleep(0.1)
     return not component.is_measuring()
 
-
-def reload_component(app, component, kind):
-    if type(component).__new__ is not ComponentConstruction.__new__:
-        raise TypeError(
-            f"{type(component).__name__} overrides __new__; reload is unsupported"
-        )
-    call = getattr(component, "_component_constructor_call", None)
-    if call is None:
-        raise TypeError(
-            f"{type(component).__name__} did not preserve its constructor arguments"
-        )
-    args, kwargs = call
-
-    base = HardwareComponent if kind == "hardware" else Measurement
-    name = component.name
-    tree = getattr(app, "hw_tree" if kind == "hardware" else "mm_tree", None)
-    tree_index = None
-    if tree is not None:
-        for index in range(tree.topLevelItemCount()):
-            item = tree.topLevelItem(index)
-            if getattr(getattr(item, "obj", None), "name", None) == name:
-                tree_index = index
-                break
-    try:
-        replacement_class = recompile_class(component, base)
-        replacement = replacement_class(*args, **kwargs)
-    except Exception as e:
-        raise RuntimeError(f"Failed to reload component {name}") from e
-    if replacement.name != name:
-        raise RuntimeError(
-            f"Cannot reload component {name}: replacement name is {replacement.name}"
-        )
-    
-    add = app.add_hardware if kind == "hardware" else app.add_measurement
-    remove = app.remove_hardware if kind == "hardware" else app.remove_measurement
-    history = app.state_history
-    snapshot = history.save_snapshot(f"Before reload {kind} {name}")
-    stop(component, kind)
-    remove(name, del_entry=False)
-    try:
-        add(replacement)
-    except Exception as error:
-        try:
-            if kind == "hardware":
-                app.add_hardware(component)
-            else:
-                app.add_measurement(component)
-        except Exception as rollback_error:
-            raise RuntimeError(
-                f"Could not reload {kind} '{name}' ({error}); "
-                f"restoring the old component also failed ({rollback_error})"
-            ) from error
-        raise RuntimeError(
-            f"Could not reload {kind} '{name}'; old component restored: {error}"
-        ) from error
-    if tree is not None and tree_index is not None:
-        replacement_item = None
-        for index in range(tree.topLevelItemCount()):
-            item = tree.topLevelItem(index)
-            if getattr(getattr(item, "obj", None), "name", None) == replacement.name:
-                replacement_item = item
-                break
-        if replacement_item is not None:
-            index = tree.indexOfTopLevelItem(replacement_item)
-            if index >= 0:
-                tree.takeTopLevelItem(index)
-                tree.insertTopLevelItem(
-                    max(0, min(tree_index, tree.topLevelItemCount())),
-                    replacement_item,
-                )
-
-    history.restore_snapshot(snapshot.name, restore_window_positions=True)
-    app.log.info("Reloaded %s %s", kind, name)
-    favorites = getattr(app, "favorites_widget", None)
-    if favorites is not None:
-        prefix = "hw" if kind == "hardware" else "mm"
-        problems = favorites.refresh_component(f"{prefix}/{name}")
-
-    return replacement

@@ -14,6 +14,8 @@
 
  - *profile*: Run a profile on the run to find performance problems
 
+ - *hidden*: Hidden measurements do not load their UI and are only listed in the tree if 'show hidden' is checked.
+
  - *h0*: None
 
  - *h1*: None
@@ -56,7 +58,7 @@
 
  - *total_time*: None
 
- - *h_axis*: None
+ - *h_actuator*: None
 
- - *v_axis*: None
+ - *v_actuator*: None
 

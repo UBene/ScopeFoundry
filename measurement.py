@@ -147,7 +147,7 @@ class Measurement(ComponentConstruction):
             ),
         )
 
-        if hasattr(self, "ui_filename"):
+        if hasattr(self, "ui_filename") and not getattr(self.app, "no_ui", False):
             self.load_ui()
         self.subwin = None  # will be set when the measurement is added to the app
         self.setup()
@@ -229,7 +229,10 @@ class Measurement(ComponentConstruction):
         self.acq_thread.start()
         self.run_state.update_value("run_thread_run")
         self.t_start = time.time()
-        self.q_object.display_update_timer.start(int(self.display_update_period * 1000))
+        if not getattr(self.app, "no_ui", False):
+            self.q_object.display_update_timer.start(
+                int(self.display_update_period * 1000)
+            )
 
     def pre_run(self):
         """Override this method to enable main-thread initialization prior to measurement thread start"""
@@ -540,6 +543,16 @@ class Measurement(ComponentConstruction):
         ==============  ===============================================================
         """
 
+        if getattr(self.app, "no_ui", False):
+            import warnings
+
+            warnings.warn(
+                f"Loading UI for Measurement '{self.name}' is unavailable "
+                "for a UI-less Application.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            return None
         # TODO destroy and rebuild UI if it already exists
         if ui_fname is not None:
             self.ui_filename = ui_fname

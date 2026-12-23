@@ -1,0 +1,474 @@
+import tempfile
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from qtpy import QtCore, QtWidgets
+
+from ScopeFoundry import BaseApp, BaseMicroscopeApp, HardwareComponent, Measurement
+from ScopeFoundry import ini_io
+from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
+
+
+class ProbeStop(Exception):
+    pass
+
+
+class CoreOnlyProbeApp(BaseMicroscopeApp):
+    def initialize_ui(self):
+        self.core_widget_attributes = {
+            name
+            for name, value in vars(self).items()
+            if isinstance(value, QtWidgets.QWidget)
+        }
+        self.core_components = (
+            tuple(self.hardware),
+            tuple(self.measurements),
+        )
+        raise ProbeStop
+
+
+class FigureMeasurement(Measurement):
+    name = "figure_measurement"
+
+    def setup(self):
+        self.settings.New("value", float, initial=1.0)
+
+    def setup_figure(self):
+        self.ui = QtWidgets.QWidget()
+        self.figure_phase = self.app._initialization_phase
+
+
+class FigureHardware(HardwareComponent):
+    name = "figure_hardware"
+
+    def setup(self):
+        self.settings.New("value", float, initial=1.0)
+
+
+class FileUiMeasurement(Measurement):
+    name = "file_ui_measurement"
+    ui_filename = "does_not_need_to_exist_in_no_ui_mode.ui"
+
+
+class LifecycleApp(BaseMicroscopeApp):
+    phase_events = []
+
+    def initialize_core(self, *args, **kwargs):
+        self.phase_events.append("core")
+        super().initialize_core(*args, **kwargs)
+
+    def initialize_ui(self):
+        self.phase_events.append("ui")
+        super().initialize_ui()
+
+    def initialize_components(self):
+        self.phase_events.append("components")
+        super().initialize_components()
+
+    def setup_ui(self):
+        self.setup_ui_saw_components = (
+            tuple(self.hardware),
+            tuple(self.measurements),
+        )
+
+    def setup(self):
+        self.measurement = self.add_measurement(FigureMeasurement(self))
+        self.phase3_quickbar = QtWidgets.QLabel("phase 3 quickbar")
+        self.add_quickbar(self.phase3_quickbar)
+        self.add_favorites(("mm/figure_measurement/value",))
+
+
+class NoUiApp(BaseMicroscopeApp):
+    def _setup_qtapp(self, argv):
+        self.qt_arguments = list(argv)
+        super()._setup_qtapp(argv)
+
+    def initialize_core(self, *args, **kwargs):
+        self.component_events = []
+        super().initialize_core(*args, **kwargs)
+        self.measurement_added.connect(
+            lambda component: self.component_events.append(
+                ("added", component.name)
+            )
+        )
+        self.measurement_removed.connect(
+            lambda component: self.component_events.append(
+                ("removed", component.name)
+            )
+        )
+
+    def setup_ui(self):
+        raise AssertionError("setup_ui must not run in no-UI mode")
+
+    def setup(self):
+        self.measurement = self.add_measurement(FileUiMeasurement(self))
+
+
+class MicroscopeInitializationTest(unittest.TestCase):
+    def setUp(self):
+        self.working_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.working_dir.cleanup)
+        LifecycleApp.phase_events = []
+
+    def _build_app(self, app_class=LifecycleApp, **kwargs):
+        implementation_file = Path(self.working_dir.name) / "lifecycle_app.py"
+        options = {
+            "headless": True,
+            "working_dir": self.working_dir.name,
+        }
+        options.update(kwargs)
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            app = app_class(
+                [],
+                **options,
+            )
+        self.addCleanup(close_app_widgets, app)
+        return app
+
+    def test_microscope_app_is_independent_from_base_app(self):
+        self.assertTrue(issubclass(BaseMicroscopeApp, QtCore.QObject))
+        self.assertFalse(issubclass(BaseMicroscopeApp, BaseApp))
+
+    def test_constructor_runs_phases_in_order(self):
+        app = self._build_app()
+
+        self.assertEqual(app.phase_events, ["core", "ui", "components"])
+        self.assertEqual(app._initialization_phase, "ready")
+        self.assertIsNotNone(app.ui)
+
+    def test_core_phase_has_no_widgets_or_components(self):
+        implementation_file = Path(self.working_dir.name) / "core_only_app.py"
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            app = CoreOnlyProbeApp.__new__(CoreOnlyProbeApp)
+            with self.assertRaises(ProbeStop):
+                app.__init__(
+                    [],
+                    headless=True,
+                    working_dir=self.working_dir.name,
+                )
+
+        self.addCleanup(close_app_widgets, app)
+        self.assertEqual(app.core_widget_attributes, set())
+        self.assertEqual(app.core_components, ((), ()))
+        self.assertIsNotNone(app.dynamic_components)
+        self.assertEqual(app._initialization_phase, "core")
+
+    def test_phase_methods_reject_repeated_and_out_of_order_calls(self):
+        app = self._build_app()
+        for method in (
+            app.initialize_core,
+            app.initialize_ui,
+            app.initialize_components,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Cannot initialize"):
+                method()
+
+        out_of_order = BaseMicroscopeApp.__new__(BaseMicroscopeApp)
+        QtCore.QObject.__init__(out_of_order)
+        out_of_order._initialization_phase = "not_started"
+        with self.assertRaisesRegex(RuntimeError, "expected 'core'"):
+            out_of_order.initialize_ui()
+
+    def test_component_setup_runs_after_ui_and_populates_tree_and_figure(self):
+        app = self._build_app()
+
+        self.assertEqual(app.setup_ui_saw_components, ((), ()))
+        tree_components = [
+            app.mm_tree.topLevelItem(index).obj
+            for index in range(app.mm_tree.topLevelItemCount())
+        ]
+        self.assertIn(app.measurement, tree_components)
+        self.assertIn(app.measurement.name, app._loaded_measure_uis)
+        self.assertIsNotNone(app.measurement.subwin)
+        self.assertEqual(app.measurement.figure_phase, "components_in_progress")
+        self.assertTrue(app.favorites_widget.has_items())
+        self.assertIs(app.quickbar, app.phase3_quickbar)
+
+    def test_component_removal_signal_cleans_ui_registration(self):
+        app = self._build_app()
+        name = app.measurement.name
+
+        app.remove_measurement(name)
+
+        remaining = [
+            app.mm_tree.topLevelItem(index).obj
+            for index in range(app.mm_tree.topLevelItemCount())
+        ]
+        self.assertNotIn(app.measurement, remaining)
+        self.assertNotIn(name, app._loaded_measure_uis)
+
+    def test_component_reload_rebuilds_tree_item_widgets_in_place(self):
+        app = self._build_app()
+        old_measurement = app.measurement
+        old_index = next(
+            index
+            for index in range(app.mm_tree.topLevelItemCount())
+            if app.mm_tree.topLevelItem(index).obj is old_measurement
+        )
+        old_measurement.settings["value"] = 42
+
+        with patch(
+            "ScopeFoundry.base_app.component_picker.recompile_class",
+            return_value=type(old_measurement),
+        ):
+            with patch(
+                "ScopeFoundry.base_app.component_picker.stop",
+                return_value=False,
+            ):
+                replacement = app.reload_measurement(old_measurement.name)
+
+        self.assertIsNot(replacement, old_measurement)
+        self.assertEqual(replacement.settings["value"], 42)
+        replacement_index = next(
+            index
+            for index in range(app.mm_tree.topLevelItemCount())
+            if app.mm_tree.topLevelItem(index).obj is replacement
+        )
+        self.assertEqual(replacement_index, old_index)
+        header = app.mm_tree.topLevelItem(replacement_index)
+        self.assertGreater(header.childCount(), 0)
+        self.assertIsNotNone(app.mm_tree.itemWidget(header, 1))
+        for index in range(header.childCount()):
+            self.assertIsNotNone(
+                app.mm_tree.itemWidget(header.child(index), 1),
+                header.child(index).text(0),
+            )
+
+    def test_component_reload_restores_old_component_and_ui_on_add_failure(self):
+        app = self._build_app()
+        old_measurement = app.measurement
+        original_add = app.add_measurement
+
+        def fail_replacement(measure, *args, **kwargs):
+            if measure is not old_measurement:
+                raise RuntimeError("replacement failed")
+            return original_add(measure, *args, **kwargs)
+
+        with patch(
+            "ScopeFoundry.base_app.component_picker.recompile_class",
+            return_value=type(old_measurement),
+        ):
+            with patch.object(
+                app, "add_measurement", side_effect=fail_replacement
+            ):
+                with self.assertRaisesRegex(RuntimeError, "old component restored"):
+                    app.reload_measurement(old_measurement.name)
+
+        self.assertIs(app.measurements[old_measurement.name], old_measurement)
+        header = next(
+            app.mm_tree.topLevelItem(index)
+            for index in range(app.mm_tree.topLevelItemCount())
+            if app.mm_tree.topLevelItem(index).obj is old_measurement
+        )
+        self.assertGreater(header.childCount(), 0)
+        for index in range(header.childCount()):
+            self.assertIsNotNone(app.mm_tree.itemWidget(header.child(index), 1))
+
+    def test_hardware_reload_rebuilds_header_widget(self):
+        app = self._build_app()
+        old_hardware = app.add_hardware(FigureHardware(app))
+
+        with patch(
+            "ScopeFoundry.base_app.component_picker.recompile_class",
+            return_value=type(old_hardware),
+        ):
+            replacement = app.reload_hardware(old_hardware.name)
+
+        header = next(
+            app.hw_tree.topLevelItem(index)
+            for index in range(app.hw_tree.topLevelItemCount())
+            if app.hw_tree.topLevelItem(index).obj is replacement
+        )
+        header_widget = app.hw_tree.itemWidget(header, 1)
+        self.assertIsNotNone(header_widget)
+        self.assertTrue(
+            header_widget.findChildren(QtWidgets.QCheckBox),
+            "Reloaded hardware header is missing its connect checkbox",
+        )
+
+        app.remove_hardware(replacement.name)
+
+    def test_core_settings_receive_ui_actions_during_ui_phase(self):
+        app = self._build_app()
+        sample = app.settings.get_lq("sample")
+        action_names = [action[-2] for action in sample.actions if len(action) >= 2]
+
+        self.assertIn("add to favorites", action_names)
+        self.assertIn("Save current value to profile...", action_names)
+        self.assertIn("Remove saved value from profile...", action_names)
+        self.assertIn(
+            app._save_ui_lq_change_snapshot,
+            sample.ui_listeners,
+        )
+
+    def test_no_ui_flag_skips_phase_two_and_component_ui(self):
+        app = self._build_app(NoUiApp, no_ui=True)
+        self.assertTrue(app.no_ui)
+        self.assertEqual(app._initialization_phase, "ready")
+        self.assertNotIn("--no-ui", app.qt_arguments)
+        self.assertFalse(hasattr(app, "ui"))
+        self.assertFalse(hasattr(app, "mm_tree"))
+        self.assertFalse(hasattr(app, "profile_ui"))
+        self.assertFalse(hasattr(app, "logging_widget"))
+        self.assertFalse(hasattr(app.measurement, "ui"))
+        self.assertEqual(app.measurement.subwin, None)
+        self.assertEqual(
+            [
+                (name, value)
+                for name, value in vars(app).items()
+                if isinstance(value, QtWidgets.QWidget)
+            ],
+            [],
+        )
+
+    def test_no_ui_component_signals_and_ui_api_warning(self):
+        app = self._build_app(NoUiApp, no_ui=True)
+        self.assertIn(
+            ("added", "file_ui_measurement"),
+            app.component_events,
+        )
+        with self.assertWarnsRegex(RuntimeWarning, "quickbar"):
+            self.assertIsNone(app.add_quickbar(None))
+        app.remove_measurement("file_ui_measurement")
+        self.assertEqual(
+            app.component_events[-1],
+            ("removed", "file_ui_measurement"),
+        )
+
+    def test_no_ui_keyword_overrides_argv_flag(self):
+        implementation_file = Path(self.working_dir.name) / "override_app.py"
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            app = LifecycleApp(
+                ["--no-ui"],
+                no_ui=False,
+                headless=True,
+                working_dir=self.working_dir.name,
+            )
+        self.addCleanup(close_app_widgets, app)
+        self.assertFalse(app.no_ui)
+        self.assertTrue(hasattr(app, "ui"))
+
+    def test_no_ui_argv_is_removed_before_qt_setup(self):
+        implementation_file = Path(self.working_dir.name) / "flag_app.py"
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            app = NoUiApp(
+                ["--no-ui"],
+                working_dir=self.working_dir.name,
+            )
+        self.addCleanup(close_app_widgets, app)
+        self.assertEqual(app.qt_arguments, [])
+
+    def test_no_ui_loads_startup_profile_settings_without_positions(self):
+        implementation_file = Path(self.working_dir.name) / "profile_no_ui.py"
+        profiles_dir = self.working_dir.name
+        profile = Path(profiles_dir) / "profile_no_ui_profiles" / "saved"
+        profile.mkdir(parents=True)
+        ini_io.save_settings(profile / "settings.ini", {"app/sample": "persisted"})
+        (profile / "window_positions.json").write_text(
+            json.dumps({"main": {"geometry": [1, 2, 3, 4]}}),
+            encoding="utf-8",
+        )
+        implementation_file.with_suffix(".scopefoundry").write_text(
+            json.dumps({"startup_profile": "saved"}),
+            encoding="utf-8",
+        )
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            app = NoUiApp(
+                [],
+                no_ui=True,
+                working_dir=self.working_dir.name,
+            )
+        self.addCleanup(close_app_widgets, app)
+        self.assertEqual(app.settings["sample"], "persisted")
+        self.assertFalse(hasattr(app, "ui"))
+
+    def test_no_ui_migrates_one_legacy_settings_file_without_dialog(self):
+        implementation_file = Path(self.working_dir.name) / "legacy_no_ui.py"
+        ini_io.save_settings(
+            implementation_file.with_name("legacy.ini"),
+            {"app/sample": "migrated"},
+        )
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            app = NoUiApp(
+                [],
+                no_ui=True,
+                working_dir=self.working_dir.name,
+            )
+        self.addCleanup(close_app_widgets, app)
+
+        self.assertEqual(app.settings["sample"], "migrated")
+        positions = (
+            app.working_dir
+            / "legacy_no_ui_profiles"
+            / "start_up"
+            / "window_positions.json"
+        )
+        self.assertEqual(json.loads(positions.read_text(encoding="utf-8")), {})
+
+    def test_no_ui_uses_empty_profile_for_ambiguous_legacy_settings(self):
+        implementation_file = Path(self.working_dir.name) / "ambiguous_no_ui.py"
+        for name, value in (("one.ini", "one"), ("two.ini", "two")):
+            ini_io.save_settings(
+                implementation_file.with_name(name),
+                {"app/sample": value},
+            )
+        with (
+            patch(
+                "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+                return_value=implementation_file,
+            ),
+            self.assertLogs(level="WARNING") as captured,
+        ):
+            app = NoUiApp(
+                [],
+                no_ui=True,
+                working_dir=self.working_dir.name,
+            )
+        self.addCleanup(close_app_widgets, app)
+
+        self.assertEqual(app.settings["sample"], "")
+        self.assertTrue(
+            any("Multiple legacy startup Settings" in message for message in captured.output)
+        )
+
+    def test_no_ui_state_history_and_settings_report_do_not_use_widgets(self):
+        app = self._build_app(NoUiApp, no_ui=True)
+        settings_file = Path(self.working_dir.name) / "values.ini"
+        ini_io.save_settings(settings_file, {"app/sample": "loaded"})
+
+        with self.assertWarnsRegex(RuntimeWarning, "Settings load report"):
+            app.settings_load_ini(settings_file)
+        self.assertEqual(app.settings["sample"], "loaded")
+
+        snapshot = app.state_history.save_snapshot("no-ui test")
+        self.assertIsNotNone(snapshot)
+        self.assertEqual(
+            json.loads(
+                (snapshot / "window_positions.json").read_text(encoding="utf-8")
+            ),
+            {},
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
