@@ -1,6 +1,6 @@
 # Component Collection Tombstones
 
-**Status:** Accepted
+**Status: Implemented** 
 
 ## Decision
 

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 
-No new dynamic-component lifecycle module is introduced. The existing component picker owns user selection and confirmation, while `DynamicComponents.remove_saved` continues to update the existing `dynamic_components` configuration. Runtime removal remains in `BaseMicroscopeApp.remove_hardware()` and `BaseMicroscopeApp.remove_measurement()`.
+No new dynamic-component lifecycle module is introduced. The existing component picker owns user selection, while `DynamicComponents.remove_saved` continues to update the existing `dynamic_components` configuration. Runtime removal remains in `BaseMicroscopeApp.remove_hardware()` and `BaseMicroscopeApp.remove_measurement()`.
 
 Existing `dynamic_components` configuration and public lifecycle calls remain compatible.
 
@@ -29,10 +29,9 @@ sequenceDiagram
     participant App as BaseMicroscopeApp
 
     User->>Picker: Select and remove components
-    Picker->>Picker: Ask for confirmation
+    Picker->>Manager: remove_saved(original, selected)
 
     loop Each selected entry
-        Picker->>Manager: remove_saved(original, [entry])
         Manager->>Manager: Verify entry against current config
         Manager->>Config: save_config(revised dynamic_components)
         alt Save fails
