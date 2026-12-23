@@ -29,6 +29,9 @@ _Avoid_: Application folder
 A Plugin that provides hardware access or experimental functionality.
 _Avoid_: Extension, plugin
 
+**Component Collection**
+The registered Hardware or Measurement Components available in an Application, presented in component order.
+
 **User**
 Runs and configures an **Application**.
 

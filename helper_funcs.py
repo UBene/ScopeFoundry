@@ -16,6 +16,7 @@ from qtpy import API_NAME, QtCore, QtWidgets, uic
 
 
 class OrderedAttrDict(object):
+    """Backward-compatible ordered attribute dictionary."""
 
     def __init__(self):
         self._odict = OrderedDict()
@@ -46,8 +47,12 @@ class OrderedAttrDict(object):
     def __getitem__(self, key):
         return self._odict[key]
 
-    def __contains__(self, k):
-        return self._odict.__contains__(k)
+    def __setitem__(self, key, obj):
+        self._odict[key] = obj
+        self.__dict__[key] = obj
+
+    def __contains__(self, key):
+        return key in self._odict
 
 
 def open_file(filepath):

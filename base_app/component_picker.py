@@ -23,6 +23,10 @@ class ComponentPersistenceError(RuntimeError):
     pass
 
 
+class ComponentRemovalError(RuntimeError):
+    pass
+
+
 class ComponentArgumentsDialog(QtWidgets.QDialog):
     def __init__(self, parent, component_class, error, arguments):
         super().__init__(parent)
@@ -809,6 +813,29 @@ class DynamicComponents:
                     return collection[name].name
         return None
 
+    def running_key(self, entry):
+        if not isinstance(entry, dict):
+            return None
+        name = self.running_name(entry)
+        kind = entry.get("kind")
+        if name is not None and kind in ("hardware", "measurement"):
+            key = (kind, name)
+            if key in self.added:
+                return key
+        candidates = []
+        for key, current in self.added.items():
+            if not isinstance(current, dict) or key[0] != kind:
+                continue
+            if (
+                current.get("module") == entry.get("module")
+                and current.get("class_name") == entry.get("class_name")
+                and current.get("arguments") == entry.get("arguments")
+            ):
+                candidates.append(key)
+        if len(candidates) == 1:
+            return candidates[0]
+        return None
+
     def update_measurement_options(self, original, entry, options):
         config = self._read_config()
         entries = self._saved_entries(config)
@@ -1121,94 +1148,98 @@ class DynamicComponents:
             raise ValueError(
                 "Saved components changed elsewhere. Reopen the Edit tab and try again."
             )
-        remaining = list(entries)
-        running = {}
+        selected_hardware_names = set()
         for entry in selected:
-            remaining.remove(entry)
-            for key, current in self.added.items():
-                if current == entry:
-                    collection = (
-                        self.app.hardware
-                        if key[0] == "hardware"
-                        else self.app.measurements
-                    )
-                    if key[1] in collection:
-                        component = collection[key[1]]
-                        if key[0] == "measurement" and component.is_measuring():
-                            raise ValueError(
-                                f"Stop measurement '{key[1]}' before removing it."
-                            )
-                        running[id(entry)] = key
-                    break
-        for entry in selected:
-            key = running.get(id(entry))
+            if not isinstance(entry, dict) or entry.get("kind") != "hardware":
+                continue
+            running_key = self.running_key(entry)
+            name = running_key[1] if running_key is not None else self.running_name(entry)
+            if name is None:
+                arguments = entry.get("arguments")
+                if isinstance(arguments, dict):
+                    kwargs = arguments.get("kwargs")
+                    if isinstance(kwargs, dict) and isinstance(
+                        kwargs.get("name"), str
+                    ):
+                        name = kwargs["name"]
+            if name is not None:
+                selected_hardware_names.add(name)
+
+        expanded = []
+        for entry in entries:
             if (
-                key
-                and key[0] == "hardware"
-                and any(
-                    isinstance(item, dict)
-                    and isinstance(item.get("measurement_options"), dict)
-                    and item["measurement_options"].get("unhide_on_connection")
-                    == key[1]
-                    for item in remaining
-                )
+                isinstance(entry, dict)
+                and entry.get("kind") == "measurement"
+                and isinstance(entry.get("measurement_options"), dict)
+                and entry["measurement_options"].get("unhide_on_connection")
+                in selected_hardware_names
+                and entry not in expanded
             ):
-                raise ValueError(
-                    f"Remove measurements linked to hardware '{key[1]}' before removing it."
-                )
+                expanded.append(entry)
         for entry in selected:
+            if entry not in expanded:
+                expanded.append(entry)
+
+        failures = []
+        for entry in expanded:
+            if entry not in entries:
+                continue
             config = self._read_config()
             if self._saved_entries(config) != entries:
                 raise ValueError(
-                    "Saved components changed elsewhere. Earlier removals remain applied."
+                    "Saved components changed elsewhere. Reopen the Edit tab and try again."
                 )
-            previous = list(entries)
-            entries.remove(entry)
-            config[self.config_key] = entries
+
+            revised = list(entries)
+            revised.remove(entry)
+            config[self.config_key] = revised
             try:
                 self._save_config(config)
             except Exception as error:
-                raise RuntimeError(
-                    f"Could not save component removal ({error}). Earlier removals remain applied."
-                ) from error
-            key = running.get(id(entry))
-            try:
-                if key:
-                    kind, name = key
+                failures.append(
+                    f"Could not save removal of '{self._entry_name(entry)}': {error}"
+                )
+                continue
+
+            entries = revised
+            key = self.running_key(entry)
+            if key:
+                kind, name = key
+                try:
                     if kind == "hardware":
-                        self.app.remove_hardware(name)
+                        self.app.remove_hardware(name, del_entry=True)
                     else:
                         self.app.remove_measurement(name)
-            except Exception as error:
-                collection = (
-                    self.app.hardware if kind == "hardware" else self.app.measurements
-                )
-                if name in collection:
-                    try:
-                        current = self._read_config()
-                        if self._saved_entries(current) != entries:
-                            raise ValueError(
-                                "Saved components changed elsewhere during removal."
-                            )
-                        current[self.config_key] = previous
-                        self._save_config(current)
-                    except Exception as rollback_error:
-                        self.app.log.exception("Could not restore saved component list")
-                        raise RuntimeError(
-                            f"Removal failed ({error}); restoring the saved list also failed "
-                            f"({rollback_error}). Earlier removals remain applied."
-                        ) from error
-                else:
-                    self.removed(kind, name)
-                    if entry in self.unresolved:
-                        self.unresolved.remove(entry)
-                raise RuntimeError(
-                    f"Removal failed ({error}). Earlier removals remain applied."
-                ) from error
-            if not key and entry in self.order:
-                self.order.remove(entry)
-            if entry in self.unresolved:
-                self.unresolved.remove(entry)
+                except Exception as error:
+                    failures.append(
+                        f"Removed '{self._entry_name(entry)}' from the saved list, "
+                        f"but live removal failed: {error}. It will not return after restart."
+                    )
+            else:
+                if entry in self.order:
+                    self.order.remove(entry)
+                if entry in self.unresolved:
+                    self.unresolved.remove(entry)
+
+        if failures:
+            raise ComponentRemovalError(
+                "Some component removals could not be completed:\n\n"
+                + "\n".join(f"- {failure}" for failure in failures)
+            )
+
+    def _entry_name(self, entry):
+        name = self.running_name(entry)
+        if name is not None:
+            return name
+        if isinstance(entry, dict):
+            arguments = entry.get("arguments")
+            if isinstance(arguments, dict):
+                kwargs = arguments.get("kwargs")
+                if isinstance(kwargs, dict) and isinstance(kwargs.get("name"), str):
+                    return kwargs["name"]
+            if isinstance(entry.get("class_name"), str):
+                return entry["class_name"]
+        return str(entry)
 
     def removed(self, kind, name):
         source = self.added.pop((kind, name), None)

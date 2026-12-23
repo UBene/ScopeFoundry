@@ -18,8 +18,8 @@ from ScopeFoundry import h5_io, ini_io
 from ScopeFoundry.base_app.auto_color import auto_color
 from ScopeFoundry.dynamical_widgets import new_tree_widget, new_widget
 from ScopeFoundry.dynamical_widgets.tree_widget import SearchField
+from ScopeFoundry.component_collection import ComponentCollection
 from ScopeFoundry.helper_funcs import (
-    OrderedAttrDict,
     confirm_on_close,
     find_matches,
     get_scopefoundry_version,
@@ -129,8 +129,8 @@ class BaseMicroscopeApp(BaseApp):
         self._setup_settings_operations(**kwargs)
 
         # objects to overwrite and populate with setup function.
-        self.hardware: Dict[str, HardwareProtocol] = OrderedAttrDict()
-        self.measurements: Dict[str, MeasurementProtocol] = OrderedAttrDict()
+        self.hardware: Dict[str, HardwareProtocol] = ComponentCollection()
+        self.measurements: Dict[str, MeasurementProtocol] = ComponentCollection()
         self.profile_manager = ProfileManager(
             self,
             self.working_dir / (self.implementation_file.stem + "_profiles"),
@@ -337,7 +337,7 @@ class BaseMicroscopeApp(BaseApp):
             raise RuntimeError("Another component is already being reloaded")
         self._component_reload_in_progress = True
         try:
-            reload_component(self, component, kind)
+            return reload_component(self, component, kind)
         finally:
             self._component_reload_in_progress = False
 
@@ -1013,7 +1013,7 @@ class BaseMicroscopeApp(BaseApp):
 
         hw.color = auto_color(hw)
 
-        if hw.name in self.hardware.keys():
+        if hw.name in self.hardware:
             raise ComponentAlreadyExistsError(
                 f"Hardware '{hw.name}' already exists. Remove it first with app.remove_hardware('{hw.name}')"
             )
@@ -1037,7 +1037,7 @@ class BaseMicroscopeApp(BaseApp):
         # DEPRECATED use add_hardware()
         return self.add_hardware(hw)
 
-    def remove_hardware(self, name: str, del_entry: bool = False) -> None:
+    def remove_hardware(self, name: str, del_entry: bool = True) -> None:
         if name not in self.hardware:
             self.log.warning(f"Hardware {name} not found")
             return
@@ -1064,9 +1064,10 @@ class BaseMicroscopeApp(BaseApp):
         if del_entry:
             del self.hardware[name]
         else:
-            self.hardware[name] = None
+            self.hardware.tombstone(name)
 
-        self.dynamic_components.removed("hardware", name)
+        if not getattr(self, "_component_reload_in_progress", False):
+            self.dynamic_components.removed("hardware", name)
 
         self.log.info(f"Hardware {name} removed")
 
@@ -1096,7 +1097,7 @@ class BaseMicroscopeApp(BaseApp):
 
         measure.color = auto_color(measure)
 
-        if measure.name in self.measurements.keys():
+        if measure.name in self.measurements:
             raise ComponentAlreadyExistsError(
                 f"Measurement '{measure.name}' already exists. Remove it first with app.remove_measurement('{measure.name}')"
             )
@@ -1159,7 +1160,7 @@ class BaseMicroscopeApp(BaseApp):
         # DEPRECATED, use add_measurement()
         return self.add_measurement(measure)
 
-    def remove_measurement(self, name: str) -> None:
+    def remove_measurement(self, name: str, del_entry: bool = True) -> None:
         if name not in self.measurements:
             self.log.warning(f"Measurement {name} not found")
             return
@@ -1221,8 +1222,14 @@ class BaseMicroscopeApp(BaseApp):
         measure.operations.clear_shortcuts()
         measure.teardown()
 
-        del self.measurements[name]
-        if hasattr(self, "dynamic_components"):
+        if del_entry:
+            del self.measurements[name]
+        else:
+            self.measurements.tombstone(name)
+        if (
+            hasattr(self, "dynamic_components")
+            and not getattr(self, "_component_reload_in_progress", False)
+        ):
             self.dynamic_components.removed("measurement", name)
 
         self.log.info(f"Measurement {name} removed")

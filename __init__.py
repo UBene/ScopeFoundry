@@ -5,6 +5,7 @@ from .logged_quantity import LQCollection, LQRange, LoggedQuantity
 from .dynamical_widgets.generic_widget import new_widget, add_to_layout
 from .dynamical_widgets.tree_widget import new_tree_widget
 from .h5_analyze_with_ipynb import analyze_with_ipynb
+from .component_collection import ComponentCollection
 
 
 from ScopeFoundry.scanning import (

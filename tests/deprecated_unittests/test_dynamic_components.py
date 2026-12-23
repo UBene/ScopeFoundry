@@ -22,6 +22,7 @@ from ScopeFoundry.base_app.component_discovery import (
 from ScopeFoundry.base_app.component_picker import (
     ComponentArgumentsDialog,
     ComponentPersistenceError,
+    ComponentRemovalError,
     ComponentPicker,
     DynamicComponents,
     SavedComponentsEditor,
@@ -91,12 +92,16 @@ class DynamicComponentsTest(unittest.TestCase):
         return {source.class_name: source for source in candidates}
 
     def make_app(self, mdi=True, profile_callback=None):
-        implementation = patch(
-            "ScopeFoundry.base_app.base_microscope_app.get_child_path",
-            return_value=self.directory,
+        implementation_patches = (
+            patch("ScopeFoundry.hardware.get_child_path", return_value=self.directory),
+            patch(
+                "ScopeFoundry.measurement.get_child_path",
+                return_value=self.directory,
+            ),
         )
-        implementation.start()
-        self.addCleanup(implementation.stop)
+        for implementation in implementation_patches:
+            implementation.start()
+            self.addCleanup(implementation.stop)
         startup = patch.object(
             ProfileUI,
             "initialize_startup_profile",
@@ -417,17 +422,22 @@ class DynamicComponentsTest(unittest.TestCase):
         entries = json.loads(app.microscope_config_path.read_text())[
             "dynamic_components"
         ]
-        with self.assertRaisesRegex(ValueError, "linked"):
-            app.dynamic_components.remove_saved(entries, [entries[0]])
-        with self.assertRaisesRegex(ValueError, "linked"):
-            app.dynamic_components.rename_saved(entries, entries[0], "renamed_device")
-        app.dynamic_components.rename_saved(entries, entries[1], "renamed_measurement")
-        restored = self.make_app()
-        self.assertTrue(restored.measurements["renamed_measurement"].settings["hidden"])
-        restored.hardware["dynamic_device"].connected.updated_value[bool].emit(True)
-        self.assertFalse(
-            restored.measurements["renamed_measurement"].settings["hidden"]
+        hardware_entry = next(
+            entry
+            for entry in entries
+            if app.dynamic_components.running_key(entry) is not None
         )
+        app.dynamic_components.remove_saved(entries, [hardware_entry])
+        saved = json.loads(app.microscope_config_path.read_text())["dynamic_components"]
+        self.assertFalse(
+            any(
+                entry.get("class_name") in ("Device", "Acquisition")
+                for entry in saved
+                if isinstance(entry, dict)
+            )
+        )
+        self.assertNotIn("dynamic_device", app.hardware)
+        self.assertNotIn("dynamic_measurement", app.measurements)
 
     def test_existing_saved_component_can_be_added_again_with_a_new_name(self):
         source = self.sources()["Device"]
@@ -1230,6 +1240,50 @@ class DynamicComponentsTest(unittest.TestCase):
             json.loads(config_path.read_text())["dynamic_components"],
             [manager._entry_for_source(sources["Acquisition"], {})],
         )
+
+    def test_remove_save_failure_preserves_saved_and_running_component(self):
+        app = self.make_app()
+        app.dynamic_components.add(self.sources()["Device"])
+        entries = json.loads(app.microscope_config_path.read_text())[
+            "dynamic_components"
+        ]
+        device_entry = next(
+            entry
+            for entry in entries
+            if app.dynamic_components.running_key(entry) is not None
+        )
+        with patch.object(
+            app.dynamic_components,
+            "_save_config",
+            side_effect=OSError("disk full"),
+        ):
+            with self.assertRaisesRegex(ComponentRemovalError, "Could not save removal"):
+                app.dynamic_components.remove_saved(entries, [device_entry])
+        saved = json.loads(app.microscope_config_path.read_text())["dynamic_components"]
+        self.assertEqual(saved, entries)
+        self.assertIn("dynamic_device", app.hardware)
+
+    def test_remove_live_failure_keeps_component_and_saved_entry_removed(self):
+        app = self.make_app()
+        app.dynamic_components.add(self.sources()["Device"])
+        entries = json.loads(app.microscope_config_path.read_text())[
+            "dynamic_components"
+        ]
+        device_entry = next(
+            entry
+            for entry in entries
+            if app.dynamic_components.running_key(entry) is not None
+        )
+        with patch.object(
+            app,
+            "remove_hardware",
+            side_effect=RuntimeError("teardown failed"),
+        ):
+            with self.assertRaisesRegex(ComponentRemovalError, "teardown failed"):
+                app.dynamic_components.remove_saved(entries, [device_entry])
+        saved = json.loads(app.microscope_config_path.read_text())["dynamic_components"]
+        self.assertNotIn(device_entry, saved)
+        self.assertIn("dynamic_device", app.hardware)
 
     def test_edit_tab_renames_running_component_and_restores_it(self):
         source = self.sources()["Device"]
