@@ -1,13 +1,19 @@
 import tempfile
 import json
+import os
+import subprocess
+import sys
+import textwrap
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from qtpy import QtCore, QtWidgets
 
 from ScopeFoundry import BaseApp, BaseMicroscopeApp, HardwareComponent, Measurement
 from ScopeFoundry import ini_io
+from ScopeFoundry.base_app.console_widget import shutdown_console_widget
 from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 
 
@@ -140,6 +146,126 @@ class MicroscopeInitializationTest(unittest.TestCase):
         self.assertEqual(app.phase_events, ["core", "ui", "components"])
         self.assertEqual(app._initialization_phase, "ready")
         self.assertIsNotNone(app.ui)
+
+    def test_exec_closes_application_after_event_loop_exits(self):
+        app = self._build_app()
+        qtapp = Mock()
+        qtapp.exec_.return_value = 23
+
+        with (
+            patch.object(app, "qtapp", qtapp),
+            patch.object(app, "close") as close,
+        ):
+            self.assertEqual(app.exec_(), 23)
+
+        close.assert_called_once_with()
+
+    def test_close_runs_on_close_only_once(self):
+        app = self._build_app(NoUiApp, no_ui=True)
+
+        with patch.object(app, "on_close") as on_close:
+            app.close()
+            app.close()
+
+        on_close.assert_called_once_with()
+
+    def test_shutdown_console_stops_owned_kernel(self):
+        app = object()
+        client = Mock()
+        manager = Mock()
+        manager.kernel = SimpleNamespace(
+            shell=SimpleNamespace(user_ns={"app": app, "other": 1})
+        )
+        widget = SimpleNamespace(
+            kernel_client=client,
+            kernel_manager=manager,
+            _scopefoundry_owns_kernel=True,
+        )
+
+        shutdown_console_widget(widget)
+
+        client.stop_channels.assert_called_once_with()
+        manager.shutdown_kernel.assert_called_once_with()
+        self.assertNotIn("app", manager.kernel.shell.user_ns)
+        self.assertIn("other", manager.kernel.shell.user_ns)
+        self.assertIsNone(widget.kernel_client)
+        self.assertIsNone(widget.kernel_manager)
+
+    def test_shutdown_console_preserves_external_kernel(self):
+        client = Mock()
+        manager = Mock()
+        widget = SimpleNamespace(
+            kernel_client=client,
+            kernel_manager=manager,
+            _scopefoundry_owns_kernel=False,
+        )
+
+        shutdown_console_widget(widget)
+
+        client.stop_channels.assert_called_once_with()
+        manager.shutdown_kernel.assert_not_called()
+
+    def test_window_close_exits_without_native_crash(self):
+        script = textwrap.dedent(
+            """
+            import faulthandler
+            import sys
+            import tempfile
+            from pathlib import Path
+            from unittest.mock import patch
+
+            faulthandler.enable()
+
+            from qtpy import QtCore, QtWidgets
+
+            from ScopeFoundry import BaseMicroscopeApp
+
+
+            class CloseProbeApp(BaseMicroscopeApp):
+                name = "close probe"
+
+                def setup(self):
+                    pass
+
+
+            with tempfile.TemporaryDirectory() as working_dir:
+                implementation_file = Path(working_dir) / "close_probe_app.py"
+                with patch(
+                    "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+                    return_value=implementation_file,
+                ):
+                    app = CloseProbeApp(
+                        [],
+                        working_dir=working_dir,
+                        confirm_close=True,
+                        enable_console=False,
+                        enable_html_handler=False,
+                    )
+
+                QtCore.QTimer.singleShot(100, app.ui.close)
+                with patch.object(
+                    QtWidgets.QMessageBox,
+                    "question",
+                    return_value=QtWidgets.QMessageBox.StandardButton.Yes,
+                ):
+                    sys.exit(app.exec_())
+            """
+        )
+        env = os.environ.copy()
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            env=env,
+            text=True,
+            timeout=30,
+        )
+
+        self.assertEqual(
+            result.returncode,
+            0,
+            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+        )
 
     def test_core_phase_has_no_widgets_or_components(self):
         implementation_file = Path(self.working_dir.name) / "core_only_app.py"

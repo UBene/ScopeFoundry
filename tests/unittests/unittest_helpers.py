@@ -6,6 +6,11 @@ from ScopeFoundry.base_app.logging_handlers import StatusBarHandler
 
 
 def close_app_widgets(app):
+    cleanup_resources = getattr(app, "_cleanup_resources", None)
+    if callable(cleanup_resources):
+        cleanup_resources()
+        return
+
     root_logger = logging.getLogger()
     logging_widget = getattr(app, "logging_widget", None)
     html_handlers = [

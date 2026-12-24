@@ -18,7 +18,10 @@ from warnings import warn
 from qtpy import QtCore, QtWidgets, QtGui
 
 from ScopeFoundry import ini_io
-from ScopeFoundry.base_app.console_widget import new_console_widget
+from ScopeFoundry.base_app.console_widget import (
+    new_console_widget,
+    shutdown_console_widget,
+)
 from ScopeFoundry.base_app.logging_handlers import HtmlHandler
 from ScopeFoundry.base_app.logging_widget import LoggingWidget
 from ScopeFoundry.dynamical_widgets.tree_widget import SubtreeManager
@@ -96,6 +99,8 @@ class BaseApp(QtCore.QObject):
 
     def __init__(self, argv: List[str] = [], **kwargs: Any) -> None:
         super().__init__()
+        self._close_prepared = False
+        self._cleanup_started = False
 
         self.icons_path = Path(__file__).parent / "icons"
         headless = kwargs.get("headless", False)
@@ -205,9 +210,22 @@ class BaseApp(QtCore.QObject):
 
     def close(self) -> None:
         """Cleanly detach application handlers and close owned top-level widgets."""
-        on_close = getattr(self, "on_close", None)
-        if callable(on_close):
-            on_close()
+        try:
+            self._prepare_for_close()
+        finally:
+            self._cleanup_resources()
+
+    def _cleanup_resources(self) -> None:
+        if self._cleanup_started:
+            return
+        self._cleanup_started = True
+
+        console_widget = getattr(self, "console_widget", None)
+        if console_widget is not None:
+            try:
+                shutdown_console_widget(console_widget)
+            except Exception:
+                self.log.exception("Could not shut down the console cleanly")
 
         root_logger = logging.getLogger()
         handlers = (
@@ -220,6 +238,8 @@ class BaseApp(QtCore.QObject):
         ):
             root_logger.removeHandler(handler)
             handler.close()
+        self._html_handler = None
+        self._html_log_handler = None
 
         for widget_name in ("console_widget", "logging_widget", "ui"):
             widget = getattr(self, widget_name, None)
@@ -227,13 +247,25 @@ class BaseApp(QtCore.QObject):
                 close_event_eater = getattr(widget, "closeEventEater", None)
                 if close_event_eater is not None:
                     widget.removeEventFilter(close_event_eater)
+                    del widget.closeEventEater
                 widget.close()
                 widget.deleteLater()
         self.qtapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         self.qtapp.processEvents()
 
+    def _prepare_for_close(self) -> None:
+        if self._close_prepared:
+            return
+        self._close_prepared = True
+        on_close = getattr(self, "on_close", None)
+        if callable(on_close):
+            on_close()
+
     def exec_(self) -> int:
-        return self.qtapp.exec_()
+        try:
+            return self.qtapp.exec_()
+        finally:
+            self.close()
 
     def setup(self) -> None:
         pass

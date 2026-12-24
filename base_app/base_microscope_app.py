@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Protocol, Tuple
 from qtpy import QtCore, QtGui, QtWidgets
 
 from .auto_color import auto_color
-from .console_widget import new_console_widget
+from .console_widget import new_console_widget, shutdown_console_widget
 from .logging_widget import LoggingWidget
 from .base_app import EventFilter, WRITE_RES, get_missing_component
 from .configuration_handler import ConfigurationHandler
@@ -100,6 +100,8 @@ class BaseMicroscopeApp(QtCore.QObject):
         argv_no_ui = "--no-ui" in argv
         argv = [argument for argument in argv if argument != "--no-ui"]
         self.no_ui = bool(kwargs.pop("no_ui", argv_no_ui))
+        self._close_prepared = False
+        self._cleanup_started = False
         self._initialization_phase = "not_started"
         self.initialize_core(argv, **kwargs)
         if not self.no_ui:
@@ -355,9 +357,28 @@ class BaseMicroscopeApp(QtCore.QObject):
         self.qtapp.styleHints().setColorScheme(scheme)
 
     def close(self) -> None:
-        on_close = getattr(self, "on_close", None)
-        if callable(on_close):
-            on_close()
+        try:
+            self._prepare_for_close()
+        finally:
+            self._cleanup_resources()
+
+    def _cleanup_resources(self) -> None:
+        if self._cleanup_started:
+            return
+        self._cleanup_started = True
+
+        console_widget = getattr(self, "console_widget", None)
+        if console_widget is not None:
+            try:
+                shutdown_console_widget(console_widget)
+            except Exception:
+                self.log.exception("Could not shut down the console cleanly")
+
+        status_bar_handler = getattr(self, "_status_bar_handler", None)
+        if status_bar_handler is not None:
+            self.log.removeHandler(status_bar_handler)
+            status_bar_handler.close()
+            self._status_bar_handler = None
 
         root_logger = logging.getLogger()
         handlers = (
@@ -370,21 +391,34 @@ class BaseMicroscopeApp(QtCore.QObject):
         ):
             root_logger.removeHandler(handler)
             handler.close()
+        self._html_handler = None
+        self._html_log_handler = None
 
-        if not self.no_ui:
-            for widget_name in ("console_widget", "logging_widget", "ui"):
-                widget = getattr(self, widget_name, None)
-                if widget is not None:
-                    close_event_eater = getattr(widget, "closeEventEater", None)
-                    if close_event_eater is not None:
-                        widget.removeEventFilter(close_event_eater)
-                    widget.close()
-                    widget.deleteLater()
-            self.qtapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
-            self.qtapp.processEvents()
+        for widget_name in ("console_widget", "logging_widget", "ui"):
+            widget = getattr(self, widget_name, None)
+            if widget is not None:
+                close_event_eater = getattr(widget, "closeEventEater", None)
+                if close_event_eater is not None:
+                    widget.removeEventFilter(close_event_eater)
+                    del widget.closeEventEater
+                widget.close()
+                widget.deleteLater()
+        self.qtapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        self.qtapp.processEvents()
+
+    def _prepare_for_close(self) -> None:
+        if self._close_prepared:
+            return
+        self._close_prepared = True
+        on_close = getattr(self, "on_close", None)
+        if callable(on_close):
+            on_close()
 
     def exec_(self) -> int:
-        return self.qtapp.exec_()
+        try:
+            return self.qtapp.exec_()
+        finally:
+            self.close()
 
     def setup_console_widget(self, kernel: Any = None) -> QtWidgets.QWidget:
         if self._ui_only_call_unavailable("Creating a console widget"):
@@ -824,10 +858,11 @@ class BaseMicroscopeApp(QtCore.QObject):
                 widget=self.ui,
                 title=f"Close {self.name}?",
                 message=f"Do you wish to shut down {self.name}",
-                func_on_close=self.on_close,
+                func_on_close=self._prepare_for_close,
             )
         handler = StatusBarHandler(logging.INFO, self.show_status_bar_msg)
         self.log.addHandler(handler)
+        self._status_bar_handler = handler
 
         with open(self.this_path / "base_app" / "base_microscope_app.qss", "r") as file:
             self.qtapp.setStyleSheet(self.qtapp.styleSheet() + file.read())
