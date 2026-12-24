@@ -13,18 +13,29 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Protocol, Tuple
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ScopeFoundry import h5_io, ini_io
-from ScopeFoundry.base_app.auto_color import auto_color
-from ScopeFoundry.base_app.console_widget import new_console_widget
-from ScopeFoundry.base_app.logging_widget import LoggingWidget
-from ScopeFoundry.dynamical_widgets import (
+from .auto_color import auto_color
+from .console_widget import new_console_widget
+from .logging_widget import LoggingWidget
+from .base_app import EventFilter, WRITE_RES, get_missing_component
+from .configuration_handler import ConfigurationHandler
+from .profile_manager import ProfileManager
+from .profile_ui import ProfileUI
+from .state_history import StateHistoryManager
+from .state_history_ui import StateHistoryUI
+
+from .base_microscope_app_mdi import Ui_MainWindow
+from .logging_handlers import HtmlHandler, StatusBarHandler, new_log_file_handler
+from .show_io_report_dialog import show_io_report_dialog
+
+from ..dynamical_widgets import (
     new_favorites_widget,
     new_tree_widget,
     new_widget,
 )
-from ScopeFoundry.dynamical_widgets.tree_widget import SearchField
-from ScopeFoundry.component_collection import ComponentCollection
-from ScopeFoundry.helper_funcs import (
+from .. import h5_io, ini_io
+from ..dynamical_widgets.tree_widget import SearchField
+from ..component_collection import ComponentCollection
+from ..helper_funcs import (
     confirm_on_close,
     find_matches,
     get_scopefoundry_version,
@@ -37,20 +48,8 @@ from ScopeFoundry.helper_funcs import (
     get_logger_from_class,
 )
 
-from ScopeFoundry.logged_quantity import LoggedQuantity, LQCollection
-from ScopeFoundry.operations import Operation, Operations
-
-from .base_app import EventFilter, WRITE_RES, get_missing_component
-from .configuration_handler import ConfigurationHandler
-from .profile_manager import ProfileManager
-from .profile_ui import ProfileUI
-from .state_history import StateHistoryManager
-from .state_history_ui import StateHistoryUI
-
-# useful for developing - may cause problems:
-from .base_microscope_app_mdi import Ui_MainWindow
-from .logging_handlers import HtmlHandler, StatusBarHandler, new_log_file_handler
-from .show_io_report_dialog import show_io_report_dialog
+from ..logged_quantity import LoggedQuantity, LQCollection
+from ..operations import Operation, Operations
 
 
 class ComponentAlreadyExistsError(ValueError):
