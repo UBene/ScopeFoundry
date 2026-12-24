@@ -99,9 +99,7 @@ class BaseApp(QtCore.QObject):
 
         self.icons_path = Path(__file__).parent / "icons"
         headless = kwargs.get("headless", False)
-        self.enable_console = (
-            False if headless else kwargs.get("enable_console", True)
-        )
+        self.enable_console = False if headless else kwargs.get("enable_console", True)
         self.enable_html_handler = (
             False
             if headless
