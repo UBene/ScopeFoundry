@@ -8,7 +8,13 @@ from ScopeFoundry.base_app.logging_handlers import StatusBarHandler
 def close_app_widgets(app):
     cleanup_resources = getattr(app, "_cleanup_resources", None)
     if callable(cleanup_resources):
-        cleanup_resources()
+        try:
+            cleanup_resources()
+        except RuntimeError as error:
+            if "wrapped C/C++ object" not in str(error) or "has been deleted" not in str(
+                error
+            ):
+                raise
         return
 
     root_logger = logging.getLogger()
