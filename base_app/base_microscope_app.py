@@ -27,13 +27,14 @@ from .base_microscope_app_mdi import Ui_MainWindow
 from .logging_handlers import HtmlHandler, StatusBarHandler, new_log_file_handler
 from .show_io_report_dialog import show_io_report_dialog
 
+
+from .. import h5_io, ini_io
 from ..dynamical_widgets import (
     new_favorites_widget,
     new_tree_widget,
     new_widget,
+    SearchField,
 )
-from .. import h5_io, ini_io
-from ..dynamical_widgets.tree_widget import SearchField
 from ..component_collection import ComponentCollection
 from ..helper_funcs import (
     confirm_on_close,
@@ -84,9 +85,7 @@ class BaseMicroscopeApp(QtCore.QObject):
     """Application lifecycle supporting normal and UI-less startup."""
 
     name = "ScopeFoundry"
-    """The name of the microscope app, default is ScopeFoundry."""
     mdi = True
-    """Multiple Document Interface flag. Tells the app whether to include an MDI widget in the app."""
     colorize_components = False
 
     hardware_added = QtCore.Signal(object)
@@ -180,7 +179,7 @@ class BaseMicroscopeApp(QtCore.QObject):
             )
 
             self.configuration_handler = ConfigurationHandler(self)
-            from ScopeFoundry.recommendations import RecommendationEngine
+            from ..recommendations import RecommendationEngine
 
             try:
                 associated_project_folder = (
@@ -658,7 +657,7 @@ class BaseMicroscopeApp(QtCore.QObject):
         self.measurement_removed.connect(self._on_measurement_removed_ui)
 
     def _on_hardware_added_ui(self, hw: HardwareProtocol) -> None:
-        from ScopeFoundry.dynamical_widgets.tree_widget import SubtreeManager
+        from ..dynamical_widgets.tree_widget import SubtreeManager
 
         index = len(self.hardware) - 1 - list(self.hardware).index(hw.name)
         SubtreeManager(self.hw_tree, hw, index=index)
@@ -670,7 +669,7 @@ class BaseMicroscopeApp(QtCore.QObject):
         hw._subtree_managers_.clear()
 
     def _on_measurement_added_ui(self, measure: MeasurementProtocol) -> None:
-        from ScopeFoundry.dynamical_widgets.tree_widget import SubtreeManager
+        from ..dynamical_widgets.tree_widget import SubtreeManager
 
         index = len(self.measurements) - 1 - list(self.measurements).index(measure.name)
         SubtreeManager(self.mm_tree, measure, index=index)
