@@ -19,6 +19,7 @@ class FavoritesWidget:
         self._operations = []
         self._lq_paths_list = []
         self._lq_path_groups = {}
+        self._profile_names = []
 
         self.main_widget = QtWidgets.QWidget()
 
@@ -144,8 +145,56 @@ class FavoritesWidget:
 
     def has_items(self):
         return (
-            bool(self._operations) or bool(self._lq_paths) or bool(self._lq_paths_list)
+            bool(self._operations)
+            or bool(self._lq_paths)
+            or bool(self._lq_paths_list)
+            or bool(self._profile_names)
         )
+
+    def refresh_profile_favorites(self, profile_names):
+        for profile_name in list(self._profile_names):
+            if profile_name not in profile_names:
+                self.remove_profile(profile_name)
+
+        for profile_name in profile_names:
+            if profile_name in self._profile_names:
+                continue
+            self._profile_names.append(profile_name)
+            key = f"profile:{profile_name}"
+            self._widgets[key] = self.new_profile_widget(profile_name)
+
+        self.refresh_widgets()
+
+    def remove_profile(self, profile_name):
+        if profile_name not in self._profile_names:
+            return
+        self._profile_names.remove(profile_name)
+        widget = self._widgets.pop(f"profile:{profile_name}", None)
+        if widget is not None:
+            widget.setVisible(False)
+            widget.deleteLater()
+        self.refresh_widgets()
+
+    @property
+    def profile_names(self):
+        return list(self._profile_names)
+
+    def new_profile_widget(self, profile_name):
+        button = QtWidgets.QPushButton(profile_name)
+        button.setToolTip(f"Load profile '{profile_name}'")
+        button.clicked.connect(
+            partial(self.app.profile_ui.load_profile, profile_name)
+        )
+        widget = QtWidgets.QWidget()
+        layout = QtWidgets.QHBoxLayout(widget)
+        layout.setContentsMargins(2, 1, 2, 1)
+        layout.setSpacing(4)
+
+        label = QtWidgets.QLabel("Profile")
+        label.setStyleSheet("font-style: italic;")
+        layout.addWidget(label)
+        layout.addWidget(button, 1)
+        return widget
 
     def new_remove_btn(self, lq_path):
         btn = QtWidgets.QPushButton()

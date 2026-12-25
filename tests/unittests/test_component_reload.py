@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 from ScopeFoundry.base_app.base_microscope_app import BaseMicroscopeApp
 from ScopeFoundry.base_app.component_reload import stop
 from ScopeFoundry.component_collection import ComponentCollection
+from ScopeFoundry.presentations import Presentation
 from ScopeFoundry.helper_funcs import OrderedAttrDict
 
 
@@ -176,7 +177,7 @@ class ReloadAppTests(unittest.TestCase):
     def test_add_measurement_replaces_placeholder_without_duplicate_error(self):
         app = SimpleNamespace(
             measurements=ComponentCollection(),
-            mdi=False,
+            presentation=Presentation.DETACHED,
             ui=SimpleNamespace(),
             set_measurement_connection_visibility=lambda _measure, _hardware: None,
             add_lq_collection_to_settings_path=lambda _settings: None,

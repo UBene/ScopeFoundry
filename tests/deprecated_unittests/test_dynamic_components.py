@@ -91,7 +91,7 @@ class DynamicComponentsTest(unittest.TestCase):
         self.assertEqual(errors, [])
         return {source.class_name: source for source in candidates}
 
-    def make_app(self, mdi=True, profile_callback=None):
+    def make_app(self, presentation="mdi", profile_callback=None):
         implementation_patches = (
             patch("ScopeFoundry.hardware.get_child_path", return_value=self.directory),
             patch(
@@ -114,7 +114,7 @@ class DynamicComponentsTest(unittest.TestCase):
             name = "dynamic-test"
             enable_ipynb_analysis = False
 
-        App.mdi = mdi
+        App.presentation = presentation
         app = App([])
         self.addCleanup(close_app_widgets, app)
         return app
@@ -1167,12 +1167,12 @@ class DynamicComponentsTest(unittest.TestCase):
 
     def test_measurement_registration_mdi_and_non_mdi(self):
         source = self.sources()["Acquisition"]
-        for mdi in (True, False):
-            with self.subTest(mdi=mdi):
-                app = self.make_app(mdi=mdi)
+        for presentation in ("mdi", "detached"):
+            with self.subTest(presentation=presentation):
+                app = self.make_app(presentation=presentation)
                 measure = app.dynamic_components.add(source)
                 self.assertIs(app.measurements[measure.name], measure)
-                if mdi:
+                if presentation == "mdi":
                     self.assertIsNotNone(measure.subwin)
                     self.assertIn(measure.name, app._loaded_measure_uis)
                 else:

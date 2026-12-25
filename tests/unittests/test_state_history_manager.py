@@ -5,6 +5,7 @@ from pathlib import Path
 
 try:
     from ScopeFoundry.base_app.state_history import StateHistoryManager
+    from ScopeFoundry.presentations import Presentation
 except ModuleNotFoundError:
     module_path = (
         Path(__file__).resolve().parents[2]
@@ -15,6 +16,7 @@ except ModuleNotFoundError:
     state_history = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(state_history)
     StateHistoryManager = state_history.StateHistoryManager
+    Presentation = None
 
 
 class _FakeSetting:
@@ -25,7 +27,7 @@ class _FakeSetting:
 
 class _FakeApp:
     def __init__(self):
-        self.mdi = False
+        self.presentation = Presentation.DETACHED
         self.ui = type(
             "Ui",
             (),

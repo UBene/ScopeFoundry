@@ -14,6 +14,7 @@ from qtpy import QtCore, QtWidgets
 from ScopeFoundry import BaseApp, BaseMicroscopeApp, HardwareComponent, Measurement
 from ScopeFoundry import ini_io
 from ScopeFoundry.base_app.console_widget import shutdown_console_widget
+from ScopeFoundry.presentations import MdiPresentation, Presentation
 from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 
 
@@ -120,6 +121,12 @@ class MicroscopeInitializationTest(unittest.TestCase):
 
     def _build_app(self, app_class=LifecycleApp, **kwargs):
         implementation_file = Path(self.working_dir.name) / "lifecycle_app.py"
+        argv = []
+        if kwargs.pop("no_ui", False):
+            argv.append("--no_ui")
+        presentation = kwargs.pop("presentation", None)
+        if presentation is not None:
+            argv.extend(("--presentation", presentation))
         options = {
             "headless": True,
             "working_dir": self.working_dir.name,
@@ -130,7 +137,7 @@ class MicroscopeInitializationTest(unittest.TestCase):
             return_value=implementation_file,
         ):
             app = app_class(
-                [],
+                argv,
                 **options,
             )
         self.addCleanup(close_app_widgets, app)
@@ -168,6 +175,153 @@ class MicroscopeInitializationTest(unittest.TestCase):
             app.close()
 
         on_close.assert_called_once_with()
+
+    def test_fullscreen_window_is_constrained_to_available_screen(self):
+        app = self._build_app()
+        available = app._available_screen_geometry(app.ui)
+
+        geometry = app._constrained_geometry(
+            app.ui,
+            [5000, 5000, 5000, 5000],
+        )
+        x, y, width, height = geometry
+
+        self.assertGreaterEqual(x, available.left())
+        self.assertGreaterEqual(y, available.top())
+        self.assertLessEqual(x + width, available.right() + 1)
+        self.assertLessEqual(y + height, available.bottom() + 1)
+        self.assertLessEqual(width, available.width())
+        self.assertLessEqual(height, available.height())
+
+        app._presentation._restore_panel_state(
+            app.ui,
+            {
+                "fullscreen": True,
+                "geometry": [5000, 5000, 5000, 5000],
+            },
+        )
+
+        self.assertTrue(app.ui.isFullScreen())
+        self.assertLessEqual(app.ui.width(), available.width())
+        self.assertLessEqual(app.ui.height(), available.height())
+
+    def test_presentation_defaults_to_mdi(self):
+        app = self._build_app()
+
+        self.assertEqual(app.presentation, Presentation.MDI)
+        self.assertIsInstance(app._presentation, MdiPresentation)
+
+    def test_menu_bar_and_presentation_actions_are_code_created(self):
+        app = self._build_app()
+
+        menu_bar = app.menu_registry.ensure_menu_bar()
+        self.assertIsInstance(menu_bar, QtWidgets.QMenuBar)
+        self.assertIsNotNone(app.menu_registry.ensure_menu("file", "File"))
+        self.assertIsNotNone(app.menu_registry.ensure_menu("advanced", "Advanced"))
+        self.assertIsNotNone(app.menu_registry.ensure_menu("help", "Help"))
+        self.assertIsNotNone(app.menu_registry.ensure_menu("window", "Window"))
+
+        action_names = {
+            action.objectName()
+            for menu in app.menu_registry.menus.values()
+            for action in menu.actions()
+            if action.objectName()
+        }
+        self.assertIn("tab_mode", action_names)
+        self.assertIn("subwindow_mode", action_names)
+        self.assertIn("cascade", action_names)
+        self.assertIn("tile", action_names)
+
+    def test_detached_presentation_uses_top_level_windows(self):
+        app = self._build_app(LifecycleApp, presentation="detached")
+
+        self.assertEqual(app.presentation, Presentation.DETACHED)
+        self.assertIs(app.measurement.subwin, app.measurement.ui)
+
+    def test_legacy_mdi_keyword_is_rejected(self):
+        implementation_file = Path(self.working_dir.name) / "legacy_mdi_app.py"
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            with self.assertRaisesRegex(
+                TypeError,
+                "mdi.*not a constructor option",
+            ):
+                LifecycleApp(
+                    [],
+                    mdi=False,
+                    headless=True,
+                    working_dir=self.working_dir.name,
+                )
+
+    def test_legacy_mdi_false_selects_detached_presentation(self):
+        class LegacyPresentationApp(LifecycleApp):
+            mdi = False
+
+        implementation_file = Path(self.working_dir.name) / "legacy_class_app.py"
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            app = LegacyPresentationApp(
+                [],
+                headless=True,
+                working_dir=self.working_dir.name,
+            )
+
+        self.addCleanup(close_app_widgets, app)
+        self.assertEqual(app.presentation, Presentation.DETACHED)
+
+    def test_legacy_mdi_true_selects_mdi_presentation(self):
+        class LegacyPresentationApp(LifecycleApp):
+            mdi = True
+
+        implementation_file = Path(self.working_dir.name) / "legacy_true_app.py"
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            app = LegacyPresentationApp(
+                ["--presentation", "detached"],
+                headless=True,
+                working_dir=self.working_dir.name,
+            )
+
+        self.addCleanup(close_app_widgets, app)
+        self.assertEqual(app.presentation, Presentation.MDI)
+
+    def test_presentation_cli_argument_is_removed_before_qt_setup(self):
+        implementation_file = Path(self.working_dir.name) / "cli_layout_app.py"
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            app = LifecycleApp(
+                ["--presentation", "detached"],
+                headless=True,
+                working_dir=self.working_dir.name,
+            )
+
+        self.addCleanup(close_app_widgets, app)
+        self.assertEqual(app.presentation, Presentation.DETACHED)
+
+    def test_constructor_presentation_is_rejected(self):
+        implementation_file = Path(self.working_dir.name) / "constructor_app.py"
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            with self.assertRaisesRegex(
+                TypeError,
+                "presentation.*not a constructor option",
+            ):
+                LifecycleApp(
+                    [],
+                    presentation="mdi",
+                    headless=True,
+                    working_dir=self.working_dir.name,
+                )
 
     def test_shutdown_console_stops_owned_kernel(self):
         app = object()
@@ -439,7 +593,7 @@ class MicroscopeInitializationTest(unittest.TestCase):
         app = self._build_app(NoUiApp, no_ui=True)
         self.assertTrue(app.no_ui)
         self.assertEqual(app._initialization_phase, "ready")
-        self.assertNotIn("--no-ui", app.qt_arguments)
+        self.assertNotIn("--no_ui", app.qt_arguments)
         self.assertFalse(hasattr(app, "ui"))
         self.assertFalse(hasattr(app, "mm_tree"))
         self.assertFalse(hasattr(app, "profile_ui"))
@@ -469,21 +623,41 @@ class MicroscopeInitializationTest(unittest.TestCase):
             ("removed", "file_ui_measurement"),
         )
 
-    def test_no_ui_keyword_overrides_argv_flag(self):
+    def test_no_ui_class_attribute_selects_ui_less_startup(self):
+        class NoUiAttributeApp(NoUiApp):
+            no_ui = True
+
+        implementation_file = Path(self.working_dir.name) / "no_ui_class_app.py"
+        with patch(
+            "ScopeFoundry.base_app.base_microscope_app.get_child_file",
+            return_value=implementation_file,
+        ):
+            app = NoUiAttributeApp(
+                [],
+                headless=True,
+                working_dir=self.working_dir.name,
+            )
+
+        self.addCleanup(close_app_widgets, app)
+        self.assertTrue(app.no_ui)
+        self.assertFalse(hasattr(app, "ui"))
+
+    def test_no_ui_constructor_keyword_is_rejected(self):
         implementation_file = Path(self.working_dir.name) / "override_app.py"
         with patch(
             "ScopeFoundry.base_app.base_microscope_app.get_child_file",
             return_value=implementation_file,
         ):
-            app = LifecycleApp(
-                ["--no-ui"],
-                no_ui=False,
-                headless=True,
-                working_dir=self.working_dir.name,
-            )
-        self.addCleanup(close_app_widgets, app)
-        self.assertFalse(app.no_ui)
-        self.assertTrue(hasattr(app, "ui"))
+            with self.assertRaisesRegex(
+                TypeError,
+                "no_ui.*not a constructor option",
+            ):
+                LifecycleApp(
+                    ["--no_ui"],
+                    no_ui=False,
+                    headless=True,
+                    working_dir=self.working_dir.name,
+                )
 
     def test_no_ui_argv_is_removed_before_qt_setup(self):
         implementation_file = Path(self.working_dir.name) / "flag_app.py"
@@ -492,7 +666,7 @@ class MicroscopeInitializationTest(unittest.TestCase):
             return_value=implementation_file,
         ):
             app = NoUiApp(
-                ["--no-ui"],
+                ["--no_ui"],
                 working_dir=self.working_dir.name,
             )
         self.addCleanup(close_app_widgets, app)
@@ -517,8 +691,7 @@ class MicroscopeInitializationTest(unittest.TestCase):
             return_value=implementation_file,
         ):
             app = NoUiApp(
-                [],
-                no_ui=True,
+                ["--no_ui"],
                 working_dir=self.working_dir.name,
             )
         self.addCleanup(close_app_widgets, app)
@@ -536,8 +709,7 @@ class MicroscopeInitializationTest(unittest.TestCase):
             return_value=implementation_file,
         ):
             app = NoUiApp(
-                [],
-                no_ui=True,
+                ["--no_ui"],
                 working_dir=self.working_dir.name,
             )
         self.addCleanup(close_app_widgets, app)
@@ -566,8 +738,7 @@ class MicroscopeInitializationTest(unittest.TestCase):
             self.assertLogs(level="WARNING") as captured,
         ):
             app = NoUiApp(
-                [],
-                no_ui=True,
+                ["--no_ui"],
                 working_dir=self.working_dir.name,
             )
         self.addCleanup(close_app_widgets, app)

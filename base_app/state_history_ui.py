@@ -32,8 +32,10 @@ class StateHistoryUI:
     def max_entries(self, max_entries: int) -> None:
         self.manager.max_entries = max_entries
 
-    def setup_menu(self, menu_bar: QtWidgets.QMenuBar) -> None:
-        self.history_menu = menu_bar.addMenu("History")
+    def setup_menu(self, menu_registry) -> None:
+        self.menu_registry = menu_registry
+        menu_bar = menu_registry.ensure_menu_bar()
+        self.history_menu = menu_registry.ensure_menu("history", "History")
         self.history_menu.setToolTipsVisible(True)
         self.history_menu.aboutToShow.connect(self.refresh_menu)
 

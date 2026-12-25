@@ -79,6 +79,39 @@ _Avoid_: Button, command
 An optional application for exploring and displaying **Datasets**.
 _Avoid_: H5 browser
 
+**Presentation**
+An Application-wide strategy for displaying user-interface **Panels**.
+
+**Presentation Host**
+The runtime interface that installs and manages a selected **Presentation** without exposing Presentation-specific UI implementations to the **Application**.
+
+**Menu Registry**
+The Application-owned registry that creates shell menus and registers
+Presentation-specific or feature-specific `QAction` objects.
+
+**Panel**
+A presentation-independent user-interface view displayed by a **Presentation**.
+A Panel may display a Component view, the console, logs, or another framework-owned
+view. MDI Presentation may represent a Panel as a subwindow or tab.
+
+**Presentation State**
+The persisted state needed to restore an Application's selected **Presentation**,
+including active Panel, window placement, and geometry.
+
+**MDI Presentation**
+A **Presentation** strategy that displays Panels as tabs or subwindows in `QMdiArea`.
+
+**Detached Presentation**
+A **Presentation** strategy that displays each Measurement Panel in a top-level window.
+
+**Docked Presentation**
+A reserved **Presentation** strategy for native docking. Its initial implementation
+uses MDI presentation behavior until a dedicated docking adapter is implemented.
+
+**Favorites Widget**
+The quick-access presentation of an Application's saved favorite Settings,
+Operations, Setting groups, and favorite Profiles.
+
 **ScopeFoundry File**
 A `.scopefoundry` file that stores application-specific configurations applied at startup. Its layout is controlled by the **Core developer**.
 

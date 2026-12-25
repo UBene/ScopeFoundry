@@ -36,7 +36,7 @@ class StateHistoryApplicationAdapter:
     def get_window_positions(self) -> Dict[str, object]:
         if getattr(self.app, "no_ui", False):
             return {}
-        if hasattr(self.app, "mdi") and self.app.mdi:
+        if hasattr(self.app, "presentation"):
             return self.app.get_window_positions()
         return {
             "main": {

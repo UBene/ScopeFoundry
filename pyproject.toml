@@ -39,6 +39,7 @@ packages = [
   "ScopeFoundry._resources.skills",
   "ScopeFoundry.base_app",
   "ScopeFoundry.base_app.icons",
+  "ScopeFoundry.presentations",
   "ScopeFoundry.controlling",
   "ScopeFoundry.controlling.pid_feedback_control_measure_docs",
   "ScopeFoundry.controlling.ranged_optimization_docs",

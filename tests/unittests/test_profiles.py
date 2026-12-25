@@ -248,19 +248,16 @@ class ProfileTest(unittest.TestCase):
             )
             editor.close()
 
-    def test_favorite_profile_gets_menu_bar_button(self):
+    def test_favorite_profile_gets_favorites_widget_button(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             manager = self.app.profile_ui
             manager.profiles_dir = Path(temp_dir)
             manager.save_profile("fav", setting_paths=[])
             manager.save_profile("plain", setting_paths=[])
             manager.refresh_menu()
-            bar = self.app.ui.menubar
 
-            def texts():
-                return [a.text() for a in manager._favorite_actions]
-
-            self.assertEqual(texts(), [])
+            favorites = self.app.favorites_widget
+            self.assertEqual(favorites.profile_names, [])
 
             manager.edit_profiles_dialog()
             editor = manager._profile_editor
@@ -271,7 +268,7 @@ class ProfileTest(unittest.TestCase):
             favorite = next(
                 b
                 for b in editor.findChildren(QtWidgets.QCheckBox)
-                if b.text() == "Show as button in the menu bar"
+                if b.text() == "Show in the Favorites widget"
             )
             favorite.setChecked(True)
             next(
@@ -280,23 +277,15 @@ class ProfileTest(unittest.TestCase):
                 if b.text() == "Save"
             ).click()
 
-            self.assertEqual(texts(), ["fav"])
-            actions = bar.actions()
-            fav_action = manager._favorite_actions[0]
-            self.assertEqual(
-                actions.index(fav_action),
-                actions.index(manager.history.redo_action) + 1,
-            )
+            self.assertEqual(favorites.profile_names, ["fav"])
+            profile_widget = favorites._widgets["profile:fav"]
+            profile_button = profile_widget.findChild(QtWidgets.QPushButton)
+            self.assertEqual(profile_button.text(), "fav")
             QtWidgets.QApplication.processEvents()
-            geometry = bar.actionGeometry(fav_action)
-            self.assertGreater(geometry.width(), 0)
-            self.assertGreaterEqual(
-                geometry.left(), bar.actionGeometry(manager.history.redo_action).right()
-            )
             self.hws["choices"] = 1
             manager.save_profile("fav", setting_paths=["hw/hardware1/choices"])
             self.hws["choices"] = 3
-            fav_action.trigger()
+            profile_button.click()
             self.assertEqual(self.hws["choices"], 1)
             editor.close()
 

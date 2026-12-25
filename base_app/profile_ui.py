@@ -142,53 +142,6 @@ class _ProfileTreeHeader(QtWidgets.QHeaderView):
         self._load_file_button.setVisible(file_button_width > 0)
 
 
-class _FavoriteBackgroundOverlay(QtWidgets.QWidget):
-    """Paints a soft rounded background behind the favorite profile actions.
-
-    QMenuBar cannot style single actions, so this click-through overlay tracks
-    the action geometries of the menu bar and tints them.
-    """
-
-    def __init__(self, menu_bar, actions_getter):
-        super().__init__(menu_bar)
-        self._menu_bar = menu_bar
-        self._actions_getter = actions_getter
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_NoSystemBackground)
-        menu_bar.installEventFilter(self)
-        self.setGeometry(menu_bar.rect())
-        self.show()
-        self.raise_()
-
-    def eventFilter(self, watched, event):
-        if event.type() in (
-            QtCore.QEvent.Type.Resize,
-            QtCore.QEvent.Type.LayoutRequest,
-            QtCore.QEvent.Type.ActionAdded,
-            QtCore.QEvent.Type.ActionRemoved,
-            QtCore.QEvent.Type.ActionChanged,
-            QtCore.QEvent.Type.Show,
-        ):
-            self.setGeometry(self._menu_bar.rect())
-            self.raise_()
-            self.update()
-        return super().eventFilter(watched, event)
-
-    def paintEvent(self, event):
-        background = self._menu_bar.palette().color(QtGui.QPalette.ColorRole.Window)
-        color = QtGui.QColor("#4A90D9" if background.lightness() > 127 else "#70BFFF")
-        color.setAlpha(15)
-        painter = QtGui.QPainter(self)
-        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        painter.setPen(QtCore.Qt.PenStyle.NoPen)
-        painter.setBrush(color)
-        for action in self._actions_getter():
-            rect = self._menu_bar.actionGeometry(action).adjusted(2, 3, -2, -3)
-            if rect.isValid():
-                painter.drawRoundedRect(rect, 5, 5)
-        painter.end()
-
-
 class ProfileUI:
     def __init__(self, app, profile_manager=None, history_ui=None):
         self.app = app
@@ -323,13 +276,14 @@ class ProfileUI:
         self._set_startup_profile("start_up")
         self.load_profile("start_up")
 
-    def setup_menu(self, menu_bar: QtWidgets.QMenuBar) -> None:
-        self._menu_bar = menu_bar
-        self.profile_menu = menu_bar.addMenu("Profiles")
+    def setup_menu(self, menu_registry) -> None:
+        self.menu_registry = menu_registry
+        self._menu_bar = menu_registry.ensure_menu_bar()
+        self.profile_menu = menu_registry.ensure_menu("profiles", "Profiles")
         background = self.profile_menu.palette().color(QtGui.QPalette.ColorRole.Window)
         blue = "#0057B8" if background.lightness() > 127 else "#70BFFF"
         self.profile_menu.setStyleSheet(f"QMenu::item:checked {{ color: {blue}; }}")
-        self.history.setup_menu(menu_bar)
+        self.history.setup_menu(menu_registry)
         self.refresh_menu()
 
     def refresh_menu(self) -> None:
@@ -363,37 +317,14 @@ class ProfileUI:
         self._refresh_favorite_buttons()
 
     def _refresh_favorite_buttons(self) -> None:
-        menu_bar = getattr(self, "_menu_bar", None)
-        if menu_bar is None:
-            return
-        for action in getattr(self, "_favorite_actions", []):
-            menu_bar.removeAction(action)
-            action.deleteLater()
-        self._favorite_actions = []
-
-        redo_action = self.history.redo_action
-        if redo_action is None:
-            return
-        actions = menu_bar.actions()
-        redo_index = actions.index(redo_action)
-        before = actions[redo_index + 1] if redo_index + 1 < len(actions) else None
-
-        for profile_name in self._profile_names():
-            if not self._read_profile_metadata(profile_name)["favorite"]:
-                continue
-            action = QtGui.QAction(profile_name, menu_bar)
-            action.setToolTip(f"Load profile '{profile_name}'")
-            action.triggered.connect(
-                lambda _checked=False, name=profile_name: self.load_profile(name)
-            )
-            menu_bar.insertAction(before, action)
-            self._favorite_actions.append(action)
-        overlay = getattr(self, "_favorite_overlay", None)
-        if overlay is None:
-            overlay = self._favorite_overlay = _FavoriteBackgroundOverlay(
-                menu_bar, lambda: self._favorite_actions
-            )
-        overlay.update()
+        favorite_names = [
+            profile_name
+            for profile_name in self._profile_names()
+            if self._read_profile_metadata(profile_name)["favorite"]
+        ]
+        favorites_widget = getattr(self.app, "favorites_widget", None)
+        if favorites_widget is not None:
+            favorites_widget.refresh_profile_favorites(favorite_names)
 
     def _profile_names(self) -> List[str]:
         return self.profile_manager.profile_names()
@@ -674,11 +605,11 @@ class ProfileUI:
         self.refresh_menu()
 
     def _selected_measurement_name(self) -> str:
-        if self.app.mdi:
-            active_subwin = self.app.ui.mdiArea.activeSubWindow()
-            for name, measurement in self.app.measurements.items():
-                if getattr(measurement, "subwin", None) is active_subwin:
-                    return name
+        presentation = getattr(self.app, "_presentation", None)
+        if presentation is not None:
+            panel_id = presentation.get_active_panel_id()
+            if panel_id and panel_id.startswith("mm/"):
+                return panel_id.split("/", 1)[-1]
         else:
             for name, measurement in self.app.measurements.items():
                 ui = getattr(measurement, "ui", None)
@@ -1128,7 +1059,7 @@ self.settings.New(..., protected=<False/True>, set_before_connection=<None/False
         selector_row.addWidget(profile_selector, 1)
         selector_row.addWidget(apply_button)
         form.addRow("Existing profile:", selector_row)
-        favorite_checkbox = QtWidgets.QCheckBox("Show as button in the menu bar")
+        favorite_checkbox = QtWidgets.QCheckBox("Show in the Favorites widget")
         form.addRow("Favorite:", favorite_checkbox)
         startup_profile_selector = QtWidgets.QComboBox()
         layout.addLayout(form)

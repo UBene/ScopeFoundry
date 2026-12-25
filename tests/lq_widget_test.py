@@ -14,6 +14,7 @@ from ScopeFoundry import (
     Measurement,
     new_tree_widget,
 )
+from ScopeFoundry.presentations import Presentation
 
 
 class LQWidgetTestApp(BaseApp):
@@ -185,7 +186,7 @@ class MeasureNonUI(Measurement):
 class LQWidgetMicroscopeTestApp(BaseMicroscopeApp):
 
     name = "lq_widget_test_app"
-    mdi = True
+    presentation = Presentation.MDI
 
     def setup(self) -> None:
 

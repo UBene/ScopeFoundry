@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ScopeFoundry import BaseMicroscopeApp, HardwareComponent, Measurement
+from ScopeFoundry.presentations import Presentation
 from ScopeFoundry.base_app.profile_manager import ProfileManager
 from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 
@@ -33,8 +34,7 @@ class Hardware1(HardwareComponent):
 
 
 class App(BaseMicroscopeApp):
-
-    mdi = False
+    presentation = Presentation.DETACHED
 
     def setup(self):
         self.add_measurement(Measure1(self))
