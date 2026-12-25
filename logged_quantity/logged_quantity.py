@@ -562,8 +562,8 @@ class LoggedQuantity(QtCore.QObject):
             int_overflow = vmin != self.vmin or vmax != self.vmax
 
             if int_overflow:
-                self.log.info(
-                    f"WARNING in using QSlider with {self.path}: Consider narrowing the range with vmin, vmax"
+                self.log.warning(
+                    f"QSlider with {self.path}: Consider narrowing the range with vmin, vmax"
                 )
 
             if self.dtype == int and not int_overflow:
@@ -922,8 +922,8 @@ class LoggedQuantity(QtCore.QObject):
             int_overflow = vmin != self.vmin or vmax != self.vmax
 
             if int_overflow:
-                self.log.info(
-                    f"WARNING in using QSlider with {self.path}: Consider narrowing the range with vmin, vmax"
+                self.log.warning(
+                    f"QSlider with {self.path}: Consider narrowing the range with vmin, vmax"
                 )
 
             if self.dtype == int and not int_overflow:

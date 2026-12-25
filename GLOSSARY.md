@@ -97,6 +97,9 @@ A presentation-independent user-interface view displayed by a **Presentation**.
 A Panel may display a Component view, the console, logs, or another framework-owned
 view. MDI Presentation may represent a Panel as a subwindow or tab.
 
+**Status-bar Logging**
+The latest qualifying log record displayed on the main Application status bar.
+
 **Presentation State**
 The persisted state needed to restore an Application's selected **Presentation**,
 including active Panel, window placement, and geometry.

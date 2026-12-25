@@ -51,7 +51,7 @@ class StatusBarHandler(Handler):
         self.setter(self.format(record))
 
     def format(self, record: logging.LogRecord):
-        return f"🛈 {record.name}: {record.msg}"
+        return f"{record.levelname} | {record.name}: {record.getMessage()}"
 
 
 def new_log_file_handler(fname):

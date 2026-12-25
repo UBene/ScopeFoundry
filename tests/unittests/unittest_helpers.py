@@ -50,6 +50,10 @@ def close_app_widgets(app):
             ):
                 logger.removeHandler(handler)
                 handler.close()
+    for handler in list(root_logger.handlers):
+        if isinstance(handler, StatusBarHandler):
+            root_logger.removeHandler(handler)
+            handler.close()
 
     widgets = [
         widget

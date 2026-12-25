@@ -1,4 +1,5 @@
 import datetime
+import html
 import inspect
 import json
 import logging
@@ -23,7 +24,6 @@ from .profile_ui import ProfileUI
 from .state_history import StateHistoryManager
 from .state_history_ui import StateHistoryUI
 
-from .base_microscope_app_mdi import Ui_MainWindow
 from .logging_handlers import HtmlHandler, StatusBarHandler, new_log_file_handler
 from .show_io_report_dialog import show_io_report_dialog
 from .menu_registry import MenuRegistry
@@ -438,7 +438,7 @@ class BaseMicroscopeApp(QtCore.QObject):
 
         status_bar_handler = getattr(self, "_status_bar_handler", None)
         if status_bar_handler is not None:
-            self.log.removeHandler(status_bar_handler)
+            logging.getLogger().removeHandler(status_bar_handler)
             status_bar_handler.close()
             self._status_bar_handler = None
 
@@ -901,7 +901,6 @@ class BaseMicroscopeApp(QtCore.QObject):
             self.ui_filename = sibling_path(__file__, "base_microscope_app_mdi.ui")
 
         self.ui = load_qt_ui_file(self.ui_filename)
-        self.ui: Ui_MainWindow = self.ui  # useful for developing - may cause problems
 
         self._loaded_measure_uis = {}
         self._pending_win_states = {}
@@ -920,17 +919,121 @@ class BaseMicroscopeApp(QtCore.QObject):
                 message=f"Do you wish to shut down {self.name}",
                 func_on_close=self._prepare_for_close,
             )
-        handler = StatusBarHandler(logging.INFO, self.show_status_bar_msg)
-        self.log.addHandler(handler)
-        self._status_bar_handler = handler
+        self._setup_status_bar_logging()
 
         with open(self.this_path / "base_app" / "base_microscope_app.qss", "r") as file:
             self.qtapp.setStyleSheet(self.qtapp.styleSheet() + file.read())
 
+    def _setup_status_bar_logging(self) -> None:
+        enabled = self.configuration_handler.get_config_value(
+            "status_bar_logging_enabled", True
+        )
+        level_name = self.configuration_handler.get_config_value(
+            "status_bar_logging_level", "INFO"
+        )
+        if not isinstance(enabled, bool):
+            enabled = True
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "INFO"
+        self._apply_status_bar_logging(enabled, level_name)
+
+    def _apply_status_bar_logging(self, enabled: bool, level_name: str) -> None:
+        root_logger = logging.getLogger()
+        handler = getattr(self, "_status_bar_handler", None)
+        if handler is not None:
+            root_logger.removeHandler(handler)
+            handler.close()
+            self._status_bar_handler = None
+
+        if not enabled:
+            self.ui.statusbar.clearMessage()
+            self.ui.statusbar.setStyleSheet("")
+            label = getattr(self, "_status_bar_message_label", None)
+            if label is not None:
+                label.clear()
+            return
+
+        handler = StatusBarHandler(
+            getattr(logging, level_name),
+            lambda msg: self.show_status_bar_msg(msg, 0),
+        )
+        root_logger.addHandler(handler)
+        self._status_bar_handler = handler
+
+    def set_status_bar_logging_enabled(self, enabled: bool) -> None:
+        level_name = self.configuration_handler.get_config_value(
+            "status_bar_logging_level", "INFO"
+        )
+        self.configuration_handler.set_config_value(
+            "status_bar_logging_enabled", bool(enabled)
+        )
+        self._apply_status_bar_logging(bool(enabled), level_name)
+
+    def set_status_bar_logging_level(self, level_name: str) -> None:
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "INFO"
+        enabled = self.configuration_handler.get_config_value(
+            "status_bar_logging_enabled", True
+        )
+        self.configuration_handler.set_config_value(
+            "status_bar_logging_level", level_name
+        )
+        self._apply_status_bar_logging(bool(enabled), level_name)
+
     def show_status_bar_msg(self, msg: str, timeout: int = 2000) -> None:
         if self._ui_only_call_unavailable("Status-bar messages"):
             return
-        self.ui.statusbar.showMessage(msg, timeout)
+        label = getattr(self, "_status_bar_message_label", None)
+        if label is None:
+            label = QtWidgets.QLabel()
+            label.setTextFormat(QtCore.Qt.TextFormat.RichText)
+            label.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Ignored,
+                QtWidgets.QSizePolicy.Policy.Preferred,
+            )
+            self._status_bar_message_label = label
+            self.ui.statusbar.addWidget(label, 1)
+
+        label.setMaximumWidth(self._status_bar_message_max_width(self.ui.width()))
+        label.setText(self._format_status_bar_message(msg))
+
+        generation = getattr(self, "_status_bar_message_generation", 0) + 1
+        self._status_bar_message_generation = generation
+        if timeout:
+            QtCore.QTimer.singleShot(
+                timeout,
+                lambda: (
+                    label.clear()
+                    if getattr(self, "_status_bar_message_generation", 0) == generation
+                    else None
+                ),
+            )
+
+    @staticmethod
+    def _status_bar_message_max_width(window_width: int) -> int:
+        return max(0, int(window_width * 0.95))
+
+    @staticmethod
+    def _format_status_bar_message(msg: str) -> str:
+        severity_colors = {
+            "DEBUG": "#6C757D",
+            "INFO": "#0078D4",
+            "WARNING": "#B26A00",
+            "ERROR": "#C62828",
+            "CRITICAL": "#8B0000",
+        }
+        severity = next(
+            (level for level in severity_colors if msg.startswith(f"{level} | ")),
+            None,
+        )
+        if severity is None:
+            return html.escape(msg)
+        remainder = msg[len(severity) :]
+        return (
+            f'<span style="color:{severity_colors[severity]};">'
+            f"{html.escape(severity)}</span>"
+            f"{html.escape(remainder)}"
+        )
 
     def _show_console(self, checked: bool = False) -> None:
         self._presentation.show_panel("console")
@@ -1111,9 +1214,7 @@ class BaseMicroscopeApp(QtCore.QObject):
             "Preferences",
             callback=lambda _checked=False: self.show_app_settings(),
         )
-        preferences_action.setMenuRole(
-            QtGui.QAction.MenuRole.PreferencesRole
-        )
+        preferences_action.setMenuRole(QtGui.QAction.MenuRole.PreferencesRole)
         registry.add_action(
             "file",
             "propose_from_file",
@@ -2041,6 +2142,33 @@ class BaseMicroscopeApp(QtCore.QObject):
             preference_list.addItem("App settings")
             preference_stack.addWidget(app_tab)
 
+            logging_tab = QtWidgets.QWidget()
+            logging_layout = QtWidgets.QVBoxLayout(logging_tab)
+            status_logging_group = QtWidgets.QGroupBox("Status-bar logging")
+            status_logging_layout = QtWidgets.QFormLayout(status_logging_group)
+            enabled = QtWidgets.QCheckBox()
+            enabled.setChecked(
+                self.configuration_handler.get_config_value(
+                    "status_bar_logging_enabled", True
+                )
+            )
+            enabled.toggled.connect(self.set_status_bar_logging_enabled)
+            status_logging_layout.addRow("Enabled", enabled)
+
+            level = QtWidgets.QComboBox()
+            level.addItems(("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"))
+            level.setCurrentText(
+                self.configuration_handler.get_config_value(
+                    "status_bar_logging_level", "INFO"
+                )
+            )
+            level.currentTextChanged.connect(self.set_status_bar_logging_level)
+            status_logging_layout.addRow("Minimum level", level)
+            logging_layout.addWidget(status_logging_group)
+            logging_layout.addStretch(1)
+            preference_list.addItem("Logging")
+            preference_stack.addWidget(logging_tab)
+
             preference_list.addItem("Project")
             preference_stack.addWidget(
                 self.recommendations_ui.new_project_preferences_widget()
@@ -2078,16 +2206,18 @@ class BaseMicroscopeApp(QtCore.QObject):
             preference_list.setCurrentRow(0)
 
         if tab == "project":
-            self._app_preferences_list.setCurrentRow(1)
-        elif tab == "file-loading":
             self._app_preferences_list.setCurrentRow(2)
-        elif tab == "components":
+        elif tab == "file-loading":
             self._app_preferences_list.setCurrentRow(3)
-        elif tab == "profiles":
+        elif tab == "components":
             self._app_preferences_list.setCurrentRow(4)
-        elif tab == "recommendations":
+        elif tab == "profiles":
             self._app_preferences_list.setCurrentRow(5)
+        elif tab == "recommendations":
+            self._app_preferences_list.setCurrentRow(6)
             self.recommendations_ui.refresh_recommendations_preferences()
+        elif tab == "logging":
+            self._app_preferences_list.setCurrentRow(1)
 
         self._app_settings_widget.show()
 

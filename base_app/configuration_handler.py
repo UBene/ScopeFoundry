@@ -14,6 +14,7 @@ MODERATE = "moderate"
 STRICT = "strict"
 SETTINGS_LOADING_REPORTING_OPTIONS = [NEVER, MODERATE, STRICT]
 FILE_LOADING_OPTIONS = ("skip_protected_settings", "settings_loading_reporting")
+STATUS_BAR_LOGGING_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
 
 class ConfigurationHandler(QtCore.QObject):
@@ -26,6 +27,8 @@ class ConfigurationHandler(QtCore.QObject):
 
     skip_protected_settings_changed = QtCore.Signal(bool)
     settings_loading_reporting_changed = QtCore.Signal(str)
+    status_bar_logging_enabled_changed = QtCore.Signal(bool)
+    status_bar_logging_level_changed = QtCore.Signal(str)
 
     def __init__(self, app):
         super().__init__(app)
@@ -60,6 +63,8 @@ class ConfigurationHandler(QtCore.QObject):
         return {
             "skip_protected_settings": True,
             "settings_loading_reporting": MODERATE,
+            "status_bar_logging_enabled": True,
+            "status_bar_logging_level": "INFO",
             "startup_profile": "",
             "dynamic_components": [
                 {

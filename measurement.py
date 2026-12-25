@@ -755,8 +755,8 @@ class Measurement(ComponentConstruction):
 
     def load_data(self, data):
         self.data = data
-        print(
-            "WARNING",
+        self.log.warning(
+
             f"  load_data for {self.name} not implemented - override load_data if data is not shown correctly",
             "   see https://scopefoundry.org/docs/30_tips-and-tricks/load_data/ for details",
             sep="\n",

@@ -288,6 +288,21 @@ class MicroscopeInitializationTest(unittest.TestCase):
         self.assertIn("save_window_positions", legacy_actions)
         self.assertIn("load_window_positions", legacy_actions)
 
+    def test_logging_preference_tab_exists_and_can_be_selected(self):
+        app = self._build_app()
+
+        app.show_app_settings("logging")
+
+        preference_labels = [
+            app._app_preferences_list.item(row).text()
+            for row in range(app._app_preferences_list.count())
+        ]
+        self.assertIn("Logging", preference_labels)
+        logging_row = preference_labels.index("Logging")
+        self.assertEqual(app._app_preferences_list.currentRow(), logging_row)
+        logging_tab = app._app_preferences_stack.widget(logging_row)
+        self.assertIsInstance(logging_tab, QtWidgets.QWidget)
+
     def test_detached_presentation_uses_top_level_windows(self):
         app = self._build_app(LifecycleApp, presentation="detached")
 
