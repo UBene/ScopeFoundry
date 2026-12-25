@@ -69,8 +69,18 @@ class Operations:
             or operation.name in self._shortcuts
         ):
             return
+        operation_sequence = QtGui.QKeySequence(operation.keyboard_shortcut)
+        operation_sequence_text = operation_sequence.toString(
+            QtGui.QKeySequence.SequenceFormat.PortableText
+        )
+        for action in self._shortcut_parent.findChildren(QtGui.QAction):
+            action_sequence = action.shortcut()
+            if not action_sequence.isEmpty() and action_sequence.toString(
+                QtGui.QKeySequence.SequenceFormat.PortableText
+            ) == operation_sequence_text:
+                return
         shortcut = QtWidgets.QShortcut(
-            QtGui.QKeySequence(operation.keyboard_shortcut), self._shortcut_parent
+            operation_sequence, self._shortcut_parent
         )
         shortcut.setContext(QtCore.Qt.ApplicationShortcut)
         shortcut.activated.connect(lambda f=operation.func: f())

@@ -2,7 +2,7 @@ import datetime
 from functools import partial
 from pathlib import Path
 
-from qtpy import QtGui, QtWidgets
+from qtpy import QtCore, QtGui, QtWidgets
 
 from ScopeFoundry.base_app.state_history import StateHistoryManager
 
@@ -15,6 +15,7 @@ class StateHistoryUI:
         self.history_menu = None
         self.undo_action = None
         self.redo_action = None
+        self._snapshot_actions = []
 
     @property
     def history_dir(self) -> Path:
@@ -34,15 +35,16 @@ class StateHistoryUI:
 
     def setup_menu(self, menu_registry) -> None:
         self.menu_registry = menu_registry
-        menu_bar = menu_registry.ensure_menu_bar()
         self.history_menu = menu_registry.ensure_menu("history", "History")
         self.history_menu.setToolTipsVisible(True)
         self.history_menu.aboutToShow.connect(self.refresh_menu)
 
-        self.undo_action = menu_bar.addAction("Undo")
+        self.undo_action = QtGui.QAction("Undo", self.app.ui)
+        self.undo_action.setObjectName("undo_action")
         self.undo_action.setIcon(
             self._blue_icon(QtWidgets.QStyle.StandardPixmap.SP_ArrowBack)
         )
+        self.undo_action.setShortcut("Ctrl+U")
         self.undo_action.triggered.connect(self.undo_latest)
 
         self.app.add_operation(
@@ -52,14 +54,16 @@ class StateHistoryUI:
             keyboard_shortcut="Ctrl+U",
         )
 
-        self.redo_action = menu_bar.addAction("Forward")
+        self.redo_action = QtGui.QAction("Redo", self.app.ui)
+        self.redo_action.setObjectName("redo_action")
         self.redo_action.setIcon(
             self._blue_icon(QtWidgets.QStyle.StandardPixmap.SP_ArrowForward)
         )
+        self.redo_action.setShortcut("Ctrl+Y")
         self.redo_action.triggered.connect(self.redo_latest)
 
         self.app.add_operation(
-            "Forward",
+            "Redo",
             self.redo_latest,
             description="re-applies the state that was undone",
             keyboard_shortcut="Ctrl+Y",
@@ -92,38 +96,58 @@ class StateHistoryUI:
             entry_name,
             restore_window_positions,
         )
-        self.refresh_menu()
+        QtCore.QTimer.singleShot(0, self.refresh_menu)
 
     def undo_latest(self, checked: bool = False) -> None:
         self.manager.undo_latest(checked)
-        self.refresh_menu()
+        QtCore.QTimer.singleShot(0, self.refresh_menu)
 
     def redo_latest(self, checked: bool = False) -> None:
         self.manager.redo_latest(checked)
-        self.refresh_menu()
+        QtCore.QTimer.singleShot(0, self.refresh_menu)
 
     def trim_history_dir(self) -> None:
         self.manager.trim_history_dir()
 
     def refresh_menu(self) -> None:
+        try:
+            self.app.ui.objectName()
+        except RuntimeError:
+            return
         if self.history_menu is None:
             return
 
-        self.history_menu.clear()
+        try:
+            existing_actions = list(self.history_menu.actions())
+        except RuntimeError:
+            self.history_menu = self.menu_registry.ensure_menu("history", "History")
+            self.history_menu.setToolTipsVisible(True)
+            self.history_menu.aboutToShow.connect(self.refresh_menu)
+            existing_actions = []
+
+        for action in self._snapshot_actions:
+            if action in existing_actions:
+                self.history_menu.removeAction(action)
+        self._snapshot_actions = []
+
         entries = self.manager.entry_paths()
         current = self.manager.undo_index()
 
-        if self.undo_action is not None:
-            self.undo_action.setEnabled(current > 0)
-        if self.redo_action is not None:
-            self.redo_action.setEnabled(
-                current >= 0 and current < len(entries) - 1
-            )
+        self.undo_action.setEnabled(current > 0)
+        self.redo_action.setEnabled(
+            current >= 0 and current < len(entries) - 1
+        )
+        for action in (self.undo_action, self.redo_action):
+            if action not in existing_actions:
+                self.history_menu.addAction(action)
+        if self.history_menu.actions() and self.history_menu.actions()[-1].isSeparator() is False:
+            self.history_menu.addSeparator()
 
         for i, (_, entry_dir) in reversed(list(enumerate(entries))):
             action = self.history_menu.addAction(
                 self._history_item_text(entry_dir)
             )
+            self._snapshot_actions.append(action)
             action.setCheckable(True)
             action.setToolTip(
                 "Current state"

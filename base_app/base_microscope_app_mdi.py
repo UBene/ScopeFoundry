@@ -168,7 +168,7 @@ class Ui_MainWindow(QtWidgets.QMainWindow):
         self.menuFile.setTitle(_translate("MainWindow", "File"))
         self.menuAdvanced.setTitle(_translate("MainWindow", "Advanced"))
         self.menuHelp.setTitle(_translate("MainWindow", "Help"))
-        self.menuWindow.setTitle(_translate("MainWindow", "Window"))
+        self.menuWindow.setTitle(_translate("MainWindow", "View"))
         self.action_tab_mode.setText(_translate("MainWindow", "Tab Mode"))
         self.action_tab_mode.setShortcut(_translate("MainWindow", "Alt+T"))
         self.action_set_data_dir.setText(

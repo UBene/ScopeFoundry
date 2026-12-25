@@ -51,7 +51,7 @@ class DetachedPresentation(PresentationHost):
 
     def install_menu_actions(self) -> None:
         registry = self.app.menu_registry
-        registry.ensure_menu("window", "Window")
+        registry.ensure_menu("window", "View")
         registry.add_action(
             "window",
             "load_all_measurement_uis",

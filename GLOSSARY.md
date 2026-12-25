@@ -71,6 +71,9 @@ The collection of **Logged Quantities** owned by an **Application** or **Compone
 _Avoid_: Preset, configuration, preferences, parameters
 _Implemented_by_: LQCollection 
 
+**Preferences**
+A user-facing configuration dialog that organizes application configurations without itself being a collection of **Settings**.
+
 **Operation**
 A named action that can be invoked by an **Application** or **Component**, usually through the graphical interface.
 _Avoid_: Button, command

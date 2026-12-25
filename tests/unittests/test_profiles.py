@@ -339,15 +339,45 @@ class ProfileTest(unittest.TestCase):
         self.assertTrue(history.undo_action.isEnabled())
         return initial_value
 
-    def test_undo_and_forward_operations_register_shortcuts(self):
+    def test_undo_and_redo_operations_register_shortcuts(self):
         self.assertEqual(self.app.operations.get("Undo").keyboard_shortcut, "Ctrl+U")
-        self.assertEqual(self.app.operations.get("Forward").keyboard_shortcut, "Ctrl+Y")
+        self.assertEqual(self.app.operations.get("Redo").keyboard_shortcut, "Ctrl+Y")
         initial_value = self._make_undoable_change()
 
         self.app.operations["Undo"]()
         self.assertEqual(self.app.settings["sample"], initial_value)
-        self.app.operations["Forward"]()
+        self.app.operations["Redo"]()
         self.assertEqual(self.app.settings["sample"], "changed")
+
+    def test_history_menu_actions_do_not_duplicate_global_shortcuts(self):
+        self._make_undoable_change()
+        self.assertNotIn("Undo", self.app.operations._shortcuts)
+        self.assertNotIn("Redo", self.app.operations._shortcuts)
+
+    def test_click_undo_at_startup_rebuilds_history_menu_safely(self):
+        history = self.app.profile_ui.history
+        history.save_snapshot("startup")
+        history.undo_action.trigger()
+        self.app.qtapp.processEvents()
+        history.refresh_menu()
+        self.app.qtapp.processEvents()
+        self.assertIsNotNone(history.history_menu)
+
+    def test_repeated_undo_click_and_redo_rebuild_safely(self):
+        history = self.app.profile_ui.history
+        history.save_snapshot("baseline")
+        self.app.settings["sample"] = "first"
+        history.save_snapshot("first")
+        self.app.settings["sample"] = "second"
+        history.save_snapshot("second")
+
+        for _ in range(20):
+            history.undo_action.trigger()
+            self.app.qtapp.processEvents()
+            history.redo_action.trigger()
+            self.app.qtapp.processEvents()
+
+        self.assertIn(history.undo_action, history.history_menu.actions())
 
     def test_focused_text_widget_keeps_ctrl_z(self):
         self._make_undoable_change()

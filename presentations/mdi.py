@@ -259,15 +259,18 @@ class MdiPresentation(PresentationHost):
 
     def install_menu_actions(self) -> None:
         registry = self.app.menu_registry
-        window = registry.ensure_menu("window", "Window")
-        registry.add_action(
-            "window",
+        window = registry.ensure_menu("window", "View")
+        registry.add_submenu_separator("file", "legacy")
+        registry.add_submenu_action(
+            "file",
+            "legacy",
             "save_window_positions",
             "Save Window Positions ...",
             callback=self.app.window_positions_save_dialog,
         )
-        registry.add_action(
-            "window",
+        registry.add_submenu_action(
+            "file",
+            "legacy",
             "load_window_positions",
             "Load Window Positions ...",
             callback=self.app.window_positions_load_dialog,
@@ -301,14 +304,6 @@ class MdiPresentation(PresentationHost):
             "Tile",
             callback=lambda _checked=False: self.tile_layout(),
         )
-        registry.add_separator("window")
-        registry.add_action(
-            "window",
-            "load_all_measurement_uis",
-            "Load All Measurement UIs",
-            callback=lambda _checked=False: self.app._load_all_measure_uis(),
-        )
-        window.setVisible(True)
 
     def remove_menu_actions(self) -> None:
         registry = self.app.menu_registry
@@ -319,7 +314,6 @@ class MdiPresentation(PresentationHost):
             "subwindow_mode",
             "cascade",
             "tile",
-            "load_all_measurement_uis",
         ):
             registry.remove_action(name)
 

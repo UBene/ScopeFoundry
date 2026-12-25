@@ -369,6 +369,8 @@ class BaseMicroscopeApp(QtCore.QObject):
         if not self.qtapp:
             self.qtapp = QtWidgets.QApplication(argv)
         self.qtapp.setApplicationName(self.name)
+        if hasattr(self.qtapp, "setApplicationDisplayName"):
+            self.qtapp.setApplicationDisplayName(self.name)
 
     @property
     def this_path(self) -> Path:
@@ -626,7 +628,7 @@ class BaseMicroscopeApp(QtCore.QObject):
             if lq is None:
                 continue
             lq.propose_value(name, value)
-        self.log.info("proposed values %s", name)
+        self.log.info(f"proposed settings values {name}")
 
     def add_operation(
         self,
@@ -793,12 +795,11 @@ class BaseMicroscopeApp(QtCore.QObject):
                     ui.deleteLater()
             del self._loaded_measure_uis[name]
 
-        self._measure_menu_actions.pop(name, None)
         self._pending_win_states.pop(name, None)
-        window_menu = self.menu_registry.ensure_menu("window", "Window")
-        for action in window_menu.actions():
+        view_menu = self.menu_registry.ensure_menu("window", "View")
+        for action in view_menu.actions():
             if action.text() == name:
-                window_menu.removeAction(action)
+                view_menu.removeAction(action)
                 break
 
     @QtCore.Slot(str, object, object)
@@ -903,7 +904,6 @@ class BaseMicroscopeApp(QtCore.QObject):
         self.ui: Ui_MainWindow = self.ui  # useful for developing - may cause problems
 
         self._loaded_measure_uis = {}
-        self._measure_menu_actions = {}
         self._pending_win_states = {}
         self._presentation = create_presentation(self, self.presentation)
         self._presentation.setup_ui()
@@ -1038,9 +1038,6 @@ class BaseMicroscopeApp(QtCore.QObject):
         """Hiding only hides the window; ui and subwin stay alive."""
         if not hasattr(self, "ui"):
             return
-        action = self._measure_menu_actions.get(measure.name)
-        if action is not None:
-            action.setVisible(not hidden)
         if hidden:
             widget = measure.subwin
             if widget is not None:
@@ -1062,37 +1059,41 @@ class BaseMicroscopeApp(QtCore.QObject):
     def _setup_ui_menu_bar(self) -> None:
         registry = self.menu_registry
 
-        registry.add_action(
+        registry.add_submenu_action(
             "file",
+            "legacy",
             "set_data_dir",
             "Set Data Save Directory ...",
             callback=self.save_dir.file_browser,
             shortcut="Ctrl+D",
         )
-        registry.add_separator("file")
-        registry.add_action(
+        registry.add_submenu_action(
             "file",
+            "legacy",
             "load_ini",
             "&Load Settings ...",
             callback=self.settings_load_dialog,
             shortcut="Ctrl+O",
         )
-        registry.add_action(
+        registry.add_submenu_action(
             "file",
+            "legacy",
             "auto_save_ini",
             "Save Settings",
             callback=self.settings_auto_save_ini,
             shortcut="Ctrl+S",
         )
-        registry.add_action(
+        registry.add_submenu_action(
             "file",
+            "legacy",
             "save_ini",
             "&Save Settings As ...",
             callback=self.settings_save_dialog,
             shortcut="Ctrl+Shift+S",
         )
-        registry.add_action(
+        registry.add_submenu_action(
             "file",
+            "legacy",
             "load_last",
             "Load last Settings",
             callback=self.settings_load_last,
@@ -1104,9 +1105,24 @@ class BaseMicroscopeApp(QtCore.QObject):
             "Load Measurement data",
             callback=self.load_measurement_data_dialog,
         )
+        preferences_action = registry.add_action(
+            "file",
+            "show_settings",
+            "Preferences",
+            callback=lambda _checked=False: self.show_app_settings(),
+        )
+        preferences_action.setMenuRole(
+            QtGui.QAction.MenuRole.PreferencesRole
+        )
+        registry.add_action(
+            "file",
+            "propose_from_file",
+            "Inspect file",
+            callback=self.settings.get_lq("propose_from_file").file_browser,
+        )
 
         console_action = registry.add_action(
-            "advanced",
+            "window",
             "console",
             "&Console ",
             callback=self._show_console,
@@ -1114,58 +1130,39 @@ class BaseMicroscopeApp(QtCore.QObject):
         )
         console_action.setIcon(self.console_widget.windowIcon())
         log_action = registry.add_action(
-            "advanced",
+            "window",
             "log_viewer",
             "Log Viewer",
             callback=self._show_log_viewer,
             shortcut="Alt+L",
         )
         log_action.setIcon(self.logging_widget.windowIcon())
-        registry.add_separator("advanced")
-        registry.add_action(
-            "advanced",
-            "show_settings",
-            "Settings",
-            callback=lambda _checked=False: self.show_app_settings(),
-        )
-        registry.add_action(
-            "advanced",
-            "propose_from_file",
-            "Inspect file",
-            callback=self.settings.get_lq("propose_from_file").file_browser,
-        )
-        registry.add_action(
-            "advanced",
+
+        registry.add_separator("file")
+        registry.add_submenu_action(
+            "file",
             "scopefoundry_tools",
-            "ScopeFoundry Tools",
-            callback=partial(self.start_tools, "Project Management"),
-        )
-        registry.add_action(
-            "advanced",
             "new_app",
             "new app",
             callback=partial(self.start_tools, "new app"),
         )
-        registry.add_action(
-            "advanced",
+        registry.add_submenu_action(
+            "file",
+            "scopefoundry_tools",
             "new_hardware",
             "new hardware",
             callback=partial(self.start_tools, "new hardware"),
         )
-        registry.add_action(
-            "advanced",
+        registry.add_submenu_action(
+            "file",
+            "scopefoundry_tools",
             "new_measurement",
             "new measurement",
             callback=partial(self.start_tools, "new measurement"),
         )
-        registry.add_action(
-            "advanced",
-            "edit_saved_components",
-            "Edit saved components...",
-            callback=lambda _checked=False: self.show_app_settings("components"),
-        )
-        registry.add_action(
-            "advanced",
+        registry.add_submenu_action(
+            "file",
+            "scopefoundry_tools",
             "publish_hardware",
             "publish hardware",
             callback=partial(self.start_tools, "publish HW on GitHub"),
@@ -1231,15 +1228,9 @@ class BaseMicroscopeApp(QtCore.QObject):
             else:
                 self._loaded_measure_uis[name] = measure.ui
                 measure.ui.setWindowTitle(name)
-                window_menu = self.menu_registry.ensure_menu("window", "Window")
-                action = window_menu.addAction(name, measure.show_ui)
-                self._measure_menu_actions[name] = action
 
         ui = self._loaded_measure_uis[name]
-        if (
-            ui is not None
-            and getattr(measure, "subwin", None) is None
-        ):
+        if ui is not None and getattr(measure, "subwin", None) is None:
             panel_id = f"mm/{name}"
             measure.subwin = self._presentation.add_panel(
                 panel_id, name, ui, measure.color
@@ -1402,10 +1393,7 @@ class BaseMicroscopeApp(QtCore.QObject):
         signal = getattr(self, "measurement_added", None)
         if signal is not None:
             signal.emit(measure)
-        if (
-            not getattr(self, "no_ui", False)
-            and not measure.settings["hidden"]
-        ):
+        if not getattr(self, "no_ui", False) and not measure.settings["hidden"]:
             self.load_measure_ui(measure)
 
         return measure

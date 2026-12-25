@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from qtpy import QtCore, QtWidgets
+from qtpy import QtCore, QtGui, QtWidgets
 
 from ScopeFoundry import BaseApp, BaseMicroscopeApp, HardwareComponent, Measurement
 from ScopeFoundry import ini_io
@@ -214,12 +214,26 @@ class MicroscopeInitializationTest(unittest.TestCase):
     def test_menu_bar_and_presentation_actions_are_code_created(self):
         app = self._build_app()
 
+        self.assertEqual(app.qtapp.applicationName(), "ScopeFoundry")
+        self.assertEqual(app.qtapp.applicationDisplayName(), "ScopeFoundry")
+
         menu_bar = app.menu_registry.ensure_menu_bar()
         self.assertIsInstance(menu_bar, QtWidgets.QMenuBar)
-        self.assertIsNotNone(app.menu_registry.ensure_menu("file", "File"))
-        self.assertIsNotNone(app.menu_registry.ensure_menu("advanced", "Advanced"))
+        self.assertIsNotNone(app.menu_registry.ensure_menu("file", "ScopeFoundry"))
         self.assertIsNotNone(app.menu_registry.ensure_menu("help", "Help"))
-        self.assertIsNotNone(app.menu_registry.ensure_menu("window", "Window"))
+        self.assertIsNotNone(app.menu_registry.ensure_menu("window", "View"))
+        self.assertEqual(
+            app.menu_registry.menus["window"].title(),
+            "View",
+        )
+        self.assertEqual(
+            app.menu_registry.menus["file"].title(),
+            "ScopeFoundry",
+        )
+        tools_menu = app.menu_registry.submenus["scopefoundry_tools"]
+        self.assertEqual(tools_menu.title(), "ScopeFoundry Tools")
+        legacy_menu = app.menu_registry.submenus["legacy"]
+        self.assertEqual(legacy_menu.title(), "Legacy")
 
         action_names = {
             action.objectName()
@@ -231,6 +245,48 @@ class MicroscopeInitializationTest(unittest.TestCase):
         self.assertIn("subwindow_mode", action_names)
         self.assertIn("cascade", action_names)
         self.assertIn("tile", action_names)
+        self.assertIn("show_settings", action_names)
+        self.assertIn("propose_from_file", action_names)
+        self.assertIn("console", action_names)
+        self.assertIn("log_viewer", action_names)
+
+        file_actions = {
+            action.objectName()
+            for action in app.menu_registry.menus["file"].actions()
+        }
+        window_actions = {
+            action.objectName()
+            for action in app.menu_registry.menus["window"].actions()
+        }
+        self.assertIn("show_settings", file_actions)
+        show_settings = next(
+            action
+            for action in app.menu_registry.menus["file"].actions()
+            if action.objectName() == "show_settings"
+        )
+        self.assertEqual(show_settings.text(), "Preferences")
+        self.assertEqual(
+            show_settings.menuRole(),
+            QtGui.QAction.MenuRole.PreferencesRole,
+        )
+        self.assertIn("propose_from_file", file_actions)
+        self.assertIn("console", window_actions)
+        self.assertIn("log_viewer", window_actions)
+        tools_actions = {
+            action.objectName()
+            for action in tools_menu.actions()
+        }
+        self.assertIn("new_app", tools_actions)
+        self.assertNotIn("scopefoundry_tools", tools_actions)
+        self.assertNotIn("edit_saved_components", tools_actions)
+        legacy_actions = {
+            action.objectName()
+            for action in legacy_menu.actions()
+        }
+        self.assertIn("load_ini", legacy_actions)
+        self.assertIn("save_ini", legacy_actions)
+        self.assertIn("save_window_positions", legacy_actions)
+        self.assertIn("load_window_positions", legacy_actions)
 
     def test_detached_presentation_uses_top_level_windows(self):
         app = self._build_app(LifecycleApp, presentation="detached")

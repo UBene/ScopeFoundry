@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+import sys
 from typing import Callable, Iterable, Optional
 
 from qtpy import QtGui, QtWidgets
@@ -28,6 +29,7 @@ class MenuRegistry:
     def __init__(self, app):
         self.app = app
         self.menus = {}
+        self.submenus = {}
         self.actions = {}
         self._action_callbacks = set()
 
@@ -35,6 +37,7 @@ class MenuRegistry:
         ui = self.app.ui
         menu_bar = getattr(ui, "menubar", None)
         if isinstance(menu_bar, QtWidgets.QMenuBar):
+            menu_bar.setNativeMenuBar(False)
             return menu_bar
         menu_bar = QtWidgets.QMenuBar(ui)
         menu_bar.setObjectName("menubar")
@@ -47,12 +50,26 @@ class MenuRegistry:
         menu_bar = self.ensure_menu_bar()
         menu = self.menus.get(name)
         if menu is None:
-            menu = QtWidgets.QMenu(title, menu_bar)
+            resolved_title = self.menu_title(name)
+            menu = QtWidgets.QMenu(resolved_title, menu_bar)
             menu.setObjectName(name)
             menu_bar.addMenu(menu)
             self.menus[name] = menu
-        menu.setTitle(title)
+        menu.setTitle(self.menu_title(name))
         return menu
+
+    def ensure_submenu(
+        self, parent_name: str, name: str, title: str
+    ) -> QtWidgets.QMenu:
+        submenu = self.submenus.get(name)
+        if submenu is None:
+            parent = self.ensure_menu(parent_name, self.menu_title(parent_name))
+            submenu = QtWidgets.QMenu(title, parent)
+            submenu.setObjectName(name)
+            parent.addMenu(submenu)
+            self.submenus[name] = submenu
+        submenu.setTitle(title)
+        return submenu
 
     def clear_menu(self, name: str) -> None:
         menu = self.menus.get(name)
@@ -92,6 +109,48 @@ class MenuRegistry:
         menu.addAction(action)
         return action
 
+    def add_submenu_action(
+        self,
+        parent_name: str,
+        submenu_name: str,
+        name: str,
+        text: str,
+        callback: Callable = None,
+        shortcut: Optional[str] = None,
+        checkable: bool = False,
+        checked: bool = False,
+    ) -> QtGui.QAction:
+        submenu = self.ensure_submenu(
+            parent_name,
+            submenu_name,
+            self.submenu_title(submenu_name),
+        )
+        action = self.actions.get(name)
+        if action is None:
+            action = QtGui.QAction(text, self.app.ui)
+            action.setObjectName(name)
+            self.actions[name] = action
+        action.setText(text)
+        action.setCheckable(checkable)
+        action.setChecked(checked)
+        if shortcut:
+            action.setShortcut(shortcut)
+        if callback is not None and name not in self._action_callbacks:
+            action.triggered.connect(callback)
+            self._action_callbacks.add(name)
+        submenu.addAction(action)
+        return action
+
+    def add_submenu_separator(
+        self, parent_name: str, submenu_name: str
+    ) -> QtGui.QAction:
+        submenu = self.ensure_submenu(
+            parent_name,
+            submenu_name,
+            self.submenu_title(submenu_name),
+        )
+        return submenu.addSeparator()
+
     def add_separator(self, menu_name: str):
         menu = self.ensure_menu(menu_name, self.menu_title(menu_name))
         return menu.addSeparator()
@@ -99,12 +158,18 @@ class MenuRegistry:
     @staticmethod
     def menu_title(name: str) -> str:
         return {
-            "file": "File",
-            "advanced": "Advanced",
+            "file": "ScopeFoundry",
             "help": "Help",
-            "window": "Window",
+            "window": "View",
             "profiles": "Profiles",
             "history": "History",
+        }.get(name, name.title())
+
+    @staticmethod
+    def submenu_title(name: str) -> str:
+        return {
+            "scopefoundry_tools": "ScopeFoundry Tools",
+            "legacy": "Legacy",
         }.get(name, name.title())
 
     def remove_action(self, name: str) -> None:
