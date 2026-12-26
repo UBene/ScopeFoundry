@@ -8,6 +8,7 @@ from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 class StateHistoryApplicationAdapter:
     def __init__(self, app):
         self.app = app
+        self.presentation = getattr(app, "_presentation", None)
 
     def get_setting_paths(self) -> Iterable[str]:
         return self.app.get_setting_paths()
@@ -40,7 +41,7 @@ class StateHistoryApplicationAdapter:
             return self.app.get_window_positions()
         return {
             "main": {
-                "geometry": self.app.ui.geometry().getRect(),
+                "geometry": self.presentation.dialog_parent().geometry().getRect(),
             }
         }
 
@@ -61,7 +62,7 @@ class StateHistoryApplicationAdapter:
 class StateHistoryStore:
     def __init__(self, history_dir: Path, application):
         self.history_dir = Path(history_dir)
-        self.application = application
+        self.app = application
         self.history_dir.mkdir(parents=True, exist_ok=True)
 
     def set_history_dir(self, history_dir: Path) -> None:
@@ -94,13 +95,13 @@ class StateHistoryStore:
         entry_dir = self.history_dir / entry_name
         entry_dir.mkdir()
         try:
-            settings = self.application.read_settings()
-            self.application.save_settings(
+            settings = self.app.read_settings()
+            self.app.save_settings(
                 entry_dir / "settings.ini",
                 settings,
             )
-            positions = self.application.get_window_positions()
-            self.application.save_window_positions(
+            positions = self.app.get_window_positions()
+            self.app.save_window_positions(
                 entry_dir / "window_positions.json",
                 positions,
             )
@@ -126,7 +127,7 @@ class StateHistoryStore:
         settings_path = entry_dir / "settings.ini"
         if not settings_path.is_file():
             return False
-        self.application.load_settings(settings_path)
+        self.app.load_settings(settings_path)
         return True
 
     def load_window_positions(
@@ -137,7 +138,7 @@ class StateHistoryStore:
         positions_path = entry_dir / "window_positions.json"
         if not positions_path.is_file():
             return False
-        self.application.load_window_positions(positions_path)
+        self.app.load_window_positions(positions_path)
         return True
 
     def prune(self, max_entries: int) -> None:

@@ -48,7 +48,7 @@ class ProfileStartupPlan:
 class ProfileStore:
     def __init__(self, profiles_dir: Path, application=None):
         self.profiles_dir = Path(profiles_dir)
-        self.application = application
+        self.app = application
 
     def set_profiles_dir(self, profiles_dir: Path) -> None:
         self.profiles_dir = Path(profiles_dir)
@@ -79,14 +79,14 @@ class ProfileStore:
         return name
 
     def _load_settings(self, path: Path) -> Dict[str, Any]:
-        if self.application is not None:
-            return dict(self.application.read_settings_file(path))
+        if self.app is not None:
+            return dict(self.app.read_settings_file(path))
         raise RuntimeError("ProfileStore requires an application adapter.")
 
     def _save_settings(self, path: Path, settings: Mapping[str, Any]) -> None:
-        if self.application is None:
+        if self.app is None:
             raise RuntimeError("ProfileStore requires an application adapter.")
-        self.application.save_settings_file(path, settings)
+        self.app.save_settings_file(path, settings)
 
     def read_settings(self, name: str) -> Dict[str, Any]:
         path = self.profile_dir(name) / "settings.ini"
@@ -101,9 +101,9 @@ class ProfileStore:
         if not path.is_file():
             return {}
         try:
-            if self.application is not None:
+            if self.app is not None:
                 return dict(
-                    self.application.read_window_positions_file(path)
+                    self.app.read_window_positions_file(path)
                 )
             return {}
         except (OSError, json.JSONDecodeError):
@@ -200,9 +200,9 @@ class ProfileStore:
         backup = self.profiles_dir / f".{name}.{uuid.uuid4().hex}.old"
         try:
             self._save_settings(staged / "settings.ini", settings)
-            if self.application is None:
+            if self.app is None:
                 raise RuntimeError("ProfileStore requires an application adapter.")
-            self.application.save_window_positions_file(
+            self.app.save_window_positions_file(
                 staged / "window_positions.json",
                 positions,
             )
@@ -324,9 +324,9 @@ class ProfileManager:
         store=None,
     ):
         self.app = app
-        self.application = application or ProfileApplicationAdapter(app)
+        self.app = application or ProfileApplicationAdapter(app)
         self.configuration = configuration or ProfileConfigurationAdapter(app)
-        self.store = store or ProfileStore(profiles_dir, self.application)
+        self.store = store or ProfileStore(profiles_dir, self.app)
         self.store.set_profiles_dir(profiles_dir)
         self.startup_profile_name = self.configuration.read_startup_profile()
         self.selected_profile_name = self.startup_profile_name
@@ -390,8 +390,8 @@ class ProfileManager:
             return [
                 path
                 for path in setting_paths
-                if path in set(self.application.get_setting_paths())
-                and not self.application.setting_is_read_only(path)
+                if path in set(self.app.get_setting_paths())
+                and not self.app.setting_is_read_only(path)
             ]
 
         prefixes = []
@@ -401,9 +401,9 @@ class ProfileManager:
         prefixes.extend(f"mm/{name}/" for name in measurement_names)
         return [
             path
-            for path in self.application.get_setting_paths()
+            for path in self.app.get_setting_paths()
             if any(path.startswith(prefix) for prefix in prefixes)
-            and not self.application.setting_is_read_only(path)
+            and not self.app.setting_is_read_only(path)
         ]
 
     def save(
@@ -426,7 +426,7 @@ class ProfileManager:
             setting_paths,
         )
         if setting_values is None:
-            settings = self.application.read_settings(
+            settings = self.app.read_settings(
                 paths,
                 ini_string_value=True,
             )
@@ -437,7 +437,7 @@ class ProfileManager:
                 if path in setting_values
             }
         positions = (
-            self.application.get_window_positions()
+            self.app.get_window_positions()
             if include_window_positions
             else {}
         )
@@ -470,7 +470,7 @@ class ProfileManager:
             setting_paths,
         )
         if setting_values is None:
-            settings = self.application.read_settings(
+            settings = self.app.read_settings(
                 paths,
                 ini_string_value=True,
             )
@@ -481,7 +481,7 @@ class ProfileManager:
                 if path in setting_values
             }
         positions = (
-            self.application.get_window_positions()
+            self.app.get_window_positions()
             if include_window_positions
             else {}
         )
@@ -506,7 +506,7 @@ class ProfileManager:
                 raise ProfileNotFoundError(
                     f"Could not find the settings file for Profile '{name}'."
                 )
-            self.application.load_settings(settings_path)
+            self.app.load_settings(settings_path)
         except Exception as error:
             return ProfileLoadResult(name=name, success=False, error=error)
 
@@ -516,7 +516,7 @@ class ProfileManager:
             positions_path = self.store.profile_dir(name) / "window_positions.json"
             if positions_path.is_file():
                 try:
-                    self.application.load_window_positions(
+                    self.app.load_window_positions(
                         positions_path,
                         metadata["adjust_main_window_size"],
                     )
@@ -551,7 +551,7 @@ class ProfileManager:
             if fallback:
                 self.set_startup_profile(fallback)
             else:
-                positions = self.application.get_window_positions()
+                positions = self.app.get_window_positions()
                 self.store.create(
                     "start_up",
                     {},

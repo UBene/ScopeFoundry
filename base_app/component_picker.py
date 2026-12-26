@@ -762,7 +762,7 @@ class SavedComponentsPanel(QtWidgets.QWidget):
 
 class SavedComponentsEditor(QtWidgets.QDialog):
     def __init__(self, manager, entries):
-        super().__init__(manager.app.ui)
+        super().__init__(manager.app._presentation.dialog_parent())
         self.setWindowTitle("Edit saved components")
         self.resize(750, 400)
         layout = QtWidgets.QVBoxLayout(self)
@@ -1357,7 +1357,7 @@ class DynamicComponents:
                 )
             else:
                 QtWidgets.QMessageBox.warning(
-                    self.app.ui, "Could not read saved components", str(error)
+                    self.app._presentation.dialog_parent(), "Could not read saved components", str(error)
                 )
             return
         errors = []
@@ -1414,7 +1414,7 @@ class DynamicComponents:
                 )
             else:
                 QtWidgets.QMessageBox.warning(
-                    self.app.ui,
+                    self.app._presentation.dialog_parent(),
                     "Some components could not be restored",
                     "\n".join(errors),
                 )

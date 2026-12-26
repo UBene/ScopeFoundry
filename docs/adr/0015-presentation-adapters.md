@@ -24,6 +24,15 @@ Presentation implementations install and remove Presentation-specific actions
 through the registry. Profile and History UI modules register feature actions through
 the same registry instead of owning a menu-bar implementation.
 
+The selected Presentation owns the **Presentation Shell**: the application-wide
+main UI outside individual Panels. This shell provides presentation-neutral
+operations for setup, visibility, activation, title/icon, status-bar content,
+named UI widgets, dialog parenting, and tree-column content.
+`BaseMicroscopeApp` does not retain presentation-owned Qt state; direct application
+main-window access is limited to a deprecated compatibility property. Framework
+modules use Presentation APIs instead of reaching through the Application to Qt
+widgets.
+
 The initial Docked implementation is intentionally minimal. It inherits
 `MdiPresentation` and therefore reproduces MDI Presentation behavior until a dedicated
 docking implementation is ready. `mdi` remains the default and the reference

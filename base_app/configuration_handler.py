@@ -243,7 +243,7 @@ class ConfigurationHandler(QtCore.QObject):
             return
         if name == "skip_protected_settings" and not value:
             answer = QtWidgets.QMessageBox.question(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Enable protected setting writes?",
                 "Loading a settings file can overwrite protected settings. "
                 "This is discouraged. Enable this option?",
@@ -259,7 +259,7 @@ class ConfigurationHandler(QtCore.QObject):
         except (OSError, ValueError) as error:
             self.app.log.error("Could not save microscope configuration: %s", error)
             QtWidgets.QMessageBox.warning(
-                self.app.ui, "Could not save microscope configuration", str(error)
+                self.app._presentation.dialog_parent(), "Could not save microscope configuration", str(error)
             )
             getattr(self, f"{name}_changed").emit(getattr(self, name))
 

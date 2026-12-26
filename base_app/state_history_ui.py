@@ -39,7 +39,7 @@ class StateHistoryUI:
         self.history_menu.setToolTipsVisible(True)
         self.history_menu.aboutToShow.connect(self.refresh_menu)
 
-        self.undo_action = QtGui.QAction("Undo", self.app.ui)
+        self.undo_action = QtGui.QAction("Undo", self.app._presentation.dialog_parent())
         self.undo_action.setObjectName("undo_action")
         self.undo_action.setIcon(
             self._blue_icon(QtWidgets.QStyle.StandardPixmap.SP_ArrowBack)
@@ -54,7 +54,7 @@ class StateHistoryUI:
             keyboard_shortcut="Ctrl+U",
         )
 
-        self.redo_action = QtGui.QAction("Redo", self.app.ui)
+        self.redo_action = QtGui.QAction("Redo", self.app._presentation.dialog_parent())
         self.redo_action.setObjectName("redo_action")
         self.redo_action.setIcon(
             self._blue_icon(QtWidgets.QStyle.StandardPixmap.SP_ArrowForward)
@@ -71,9 +71,9 @@ class StateHistoryUI:
         self.refresh_menu()
 
     def _blue_icon(self, standard_pixmap) -> QtGui.QIcon:
-        background = self.app.ui.palette().color(QtGui.QPalette.ColorRole.Window)
+        background = self.app._presentation.dialog_parent().palette().color(QtGui.QPalette.ColorRole.Window)
         blue = "#0057B8" if background.lightness() > 127 else "#70BFFF"
-        pixmap = self.app.ui.style().standardIcon(standard_pixmap).pixmap(32, 32)
+        pixmap = self.app._presentation.dialog_parent().style().standardIcon(standard_pixmap).pixmap(32, 32)
         painter = QtGui.QPainter(pixmap)
         painter.setCompositionMode(
             QtGui.QPainter.CompositionMode.CompositionMode_SourceIn
@@ -111,7 +111,7 @@ class StateHistoryUI:
 
     def refresh_menu(self) -> None:
         try:
-            self.app.ui.objectName()
+            self.app._presentation.dialog_parent().objectName()
         except RuntimeError:
             return
         if self.history_menu is None:

@@ -7,9 +7,13 @@ from qtpy import QtCore, QtWidgets
 from ScopeFoundry.helper_funcs import ignore_on_close
 
 from .presentation_host import PresentationHost
+from .presentation_shell import PresentationShell
 
 
-class MdiPresentation(PresentationHost):
+class MdiPresentation(PresentationShell, PresentationHost):
+    def __init__(self, app):
+        PresentationShell.__init__(self, app)
+        PresentationHost.__init__(self, app)
     @staticmethod
     def _qrect_tuple(rect):
         return (rect.x(), rect.y(), rect.width(), rect.height())
@@ -32,11 +36,11 @@ class MdiPresentation(PresentationHost):
         app = self.app
         panel_order = self.capture_panel_order()
         main_state = {
-            "geometry": self._qrect_tuple(app.ui.geometry()),
-            "maximized": app.ui.isMaximized(),
-            "minimized": app.ui.isMinimized(),
-            "fullscreen": app.ui.isFullScreen(),
-            "col_splitter_sizes": app.ui.col_splitter.sizes(),
+            "geometry": self._qrect_tuple(self.main_window.geometry()),
+            "maximized": self.main_window.isMaximized(),
+            "minimized": self.main_window.isMinimized(),
+            "fullscreen": self.main_window.isFullScreen(),
+            "col_splitter_sizes": self.main_window.col_splitter.sizes(),
         }
         state = {
             "presentation": "mdi",
@@ -77,9 +81,9 @@ class MdiPresentation(PresentationHost):
                 continue
             if panel_id == "main":
                 if adjust_main_window_size:
-                    self._restore_panel_state(app.ui, panel_state)
+                    self._restore_panel_state(self.main_window, panel_state)
                     if "col_splitter_sizes" in panel_state:
-                        app.ui.col_splitter.setSizes(
+                        self.main_window.col_splitter.setSizes(
                             panel_state["col_splitter_sizes"]
                         )
             elif panel_id == "log":
@@ -122,16 +126,16 @@ class MdiPresentation(PresentationHost):
         for _name, panel in z_ordered:
             panel.raise_()
         if z_ordered:
-            self.app.ui.mdiArea.setActiveSubWindow(z_ordered[-1][1])
+            self.main_window.mdiArea.setActiveSubWindow(z_ordered[-1][1])
         app._suppress_subwin_scaling = False
     def captures_tabbed_view(self) -> bool:
         return (
-            self.app.ui.mdiArea.viewMode()
+            self.main_window.mdiArea.viewMode()
             == QtWidgets.QMdiArea.ViewMode.TabbedView
         )
 
     def capture_panel_order(self) -> list:
-        stacking = self.app.ui.mdiArea.subWindowList(
+        stacking = self.main_window.mdiArea.subWindowList(
             QtWidgets.QMdiArea.WindowOrder.StackingOrder
         )
         ordered = []
@@ -145,19 +149,19 @@ class MdiPresentation(PresentationHost):
     def set_active_panel(self, panel_id: str) -> None:
         subwin = self.panels.get(panel_id)
         if subwin is not None:
-            self.app.ui.mdiArea.setActiveSubWindow(subwin)
+            self.main_window.mdiArea.setActiveSubWindow(subwin)
             subwin.raise_()
 
     def refresh_quickaccess(self) -> None:
         app = self.app
         if app.quickbar is not None:
-            app.ui.quickaccess_scrollArea.setVisible(True)
-            layout = app.ui.quickaccess_layout
+            self.main_window.quickaccess_scrollArea.setVisible(True)
+            layout = self.main_window.quickaccess_layout
             if layout.indexOf(app.quickbar) == -1:
                 layout.addWidget(app.quickbar)
 
     def add_subwindow(self, widget, title, color=None):
-        mdi_area = self.app.ui.mdiArea
+        mdi_area = self.main_window.mdiArea
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(widget)
@@ -181,7 +185,7 @@ class MdiPresentation(PresentationHost):
         return subwin
 
     def snap_subwindow(self, subwin, side: str) -> None:
-        area = self.app.ui.mdiArea.viewport().rect()
+        area = self.main_window.mdiArea.viewport().rect()
         width = area.width()
         height = area.height()
         rects = {
@@ -244,13 +248,13 @@ class MdiPresentation(PresentationHost):
 
     def setup_ui(self) -> None:
         app = self.app
-        app.ui.mdiArea.setVisible(True)
-        app.ui.mdiArea.setMinimumSize(QtCore.QSize(0, 0))
-        app.ui.quickaccess_scrollArea.setVisible(True)
-        app.ui.col_splitter.setStretchFactor(0, 0)
-        app.ui.col_splitter.setStretchFactor(1, 1)
-        app.ui.mdiArea.setTabsClosable(False)
-        app.ui.mdiArea.setTabsMovable(True)
+        self.main_window.mdiArea.setVisible(True)
+        self.main_window.mdiArea.setMinimumSize(QtCore.QSize(0, 0))
+        self.main_window.quickaccess_scrollArea.setVisible(True)
+        self.main_window.col_splitter.setStretchFactor(0, 0)
+        self.main_window.col_splitter.setStretchFactor(1, 1)
+        self.main_window.mdiArea.setTabsClosable(False)
+        self.main_window.mdiArea.setTabsMovable(True)
         app.logging_subwin = self.add_panel("log", "Log", app.logging_widget)
         app.console_subwin = self.add_panel("console", "Console", app.console_widget)
 
@@ -318,18 +322,18 @@ class MdiPresentation(PresentationHost):
             registry.remove_action(name)
 
     def set_tab_mode(self) -> None:
-        self.app.ui.mdiArea.setViewMode(
+        self.main_window.mdiArea.setViewMode(
             QtWidgets.QMdiArea.ViewMode.TabbedView
         )
 
     def set_subwindow_mode(self) -> None:
-        self.app.ui.mdiArea.setViewMode(
+        self.main_window.mdiArea.setViewMode(
             QtWidgets.QMdiArea.ViewMode.SubWindowView
         )
 
     def toggle_view_mode(self) -> None:
         if (
-            self.app.ui.mdiArea.viewMode()
+            self.main_window.mdiArea.viewMode()
             == QtWidgets.QMdiArea.ViewMode.TabbedView
         ):
             self.set_subwindow_mode()
@@ -338,23 +342,23 @@ class MdiPresentation(PresentationHost):
 
     def tile_layout(self) -> None:
         self.set_subwindow_mode()
-        self.app.ui.mdiArea.tileSubWindows()
+        self.main_window.mdiArea.tileSubWindows()
 
     def cascade_layout(self) -> None:
         self.set_subwindow_mode()
-        self.app.ui.mdiArea.cascadeSubWindows()
+        self.main_window.mdiArea.cascadeSubWindows()
 
     def setup_quickaccess(self) -> None:
         app = self.app
-        scroll_area = app.ui.quickaccess_scrollArea
+        scroll_area = self.main_window.quickaccess_scrollArea
         if isinstance(app.quickbar, QtWidgets.QWidget):
-            app.ui.quickaccess_scrollArea.setVisible(True)
-            layout = app.ui.quickaccess_layout
+            self.main_window.quickaccess_scrollArea.setVisible(True)
+            layout = self.main_window.quickaccess_layout
             if layout.indexOf(app.quickbar) == -1:
                 layout.addWidget(app.quickbar)
         else:
             scroll_area.setVisible(False)
-        app.ui.quickaccess_layout.addWidget(app.favorites_widget.scroll_area)
+        self.main_window.quickaccess_layout.addWidget(app.favorites_widget.scroll_area)
         if app.favorites_widget.has_items():
             scroll_area.setVisible(True)
         scroll_area.setHorizontalScrollBarPolicy(
@@ -385,10 +389,10 @@ class MdiPresentation(PresentationHost):
             update_quickaccess_width()
 
         scroll_area.resizeEvent = quickaccess_resize_event
-        app.ui.col_splitter.splitterMoved.connect(update_quickaccess_width)
+        self.main_window.col_splitter.splitterMoved.connect(update_quickaccess_width)
         update_quickaccess_width()
 
-        mdi_area = app.ui.mdiArea
+        mdi_area = self.main_window.mdiArea
         app._suppress_subwin_scaling = False
 
         class _ProportionalSubwinFilter(QtCore.QObject):
@@ -445,7 +449,7 @@ class MdiPresentation(PresentationHost):
         subwin = self.panels.pop(panel_id, None)
         if subwin is None:
             return
-        self.app.ui.mdiArea.removeSubWindow(subwin)
+        self.main_window.mdiArea.removeSubWindow(subwin)
         subwin.deleteLater()
 
     def show_panel(self, panel_id: str) -> None:
@@ -453,7 +457,7 @@ class MdiPresentation(PresentationHost):
         if subwin is None:
             return
         if (
-            self.app.ui.mdiArea.viewMode()
+            self.main_window.mdiArea.viewMode()
             == QtWidgets.QMdiArea.ViewMode.TabbedView
         ):
             subwin.showMaximized()
@@ -463,7 +467,7 @@ class MdiPresentation(PresentationHost):
         self.active_panel_id = panel_id
 
     def get_active_panel_id(self) -> Optional[str]:
-        active = self.app.ui.mdiArea.activeSubWindow()
+        active = self.main_window.mdiArea.activeSubWindow()
         for panel_id, subwin in self.panels.items():
             if subwin is active:
                 return panel_id

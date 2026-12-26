@@ -223,7 +223,7 @@ class ProfileUI:
         elif plan.legacy_ini_files:
             names = [path.name for path in plan.legacy_ini_files]
             selected_name, accepted = QtWidgets.QInputDialog.getItem(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Choose startup settings",
                 "Choose an INI file for the startup profile:",
                 names,
@@ -239,7 +239,7 @@ class ProfileUI:
             return
 
         answer = QtWidgets.QMessageBox.question(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Create startup profile?",
             f"Create the 'start_up' profile from '{ini_file.name}'?",
             QtWidgets.QMessageBox.StandardButton.Yes
@@ -255,7 +255,7 @@ class ProfileUI:
             ini_settings = self.profile_manager.read_legacy_settings(ini_file)
         except Exception as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not read startup settings",
                 f"Could not read '{ini_file.name}': {error}\n"
                 "An empty startup profile will be created.",
@@ -404,7 +404,7 @@ class ProfileUI:
             source_values = self.app.read_settings_file(source_path)
         except Exception as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not read settings file",
                 f"Could not read '{source_path.name}': {error}",
             )
@@ -429,7 +429,7 @@ class ProfileUI:
 
         if not setting_values:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "No compatible settings found",
                 "The selected file does not contain any writable settings for "
                 "this app.",
@@ -466,7 +466,7 @@ class ProfileUI:
             paths = "\n".join(invalid_paths[:10])
             more = "\n..." if len(invalid_paths) > 10 else ""
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Some settings were skipped",
                 "These settings could not be converted and were not included:\n"
                 f"{paths}{more}",
@@ -486,7 +486,7 @@ class ProfileUI:
         profile_names = self._profile_names()
         if not profile_names:
             QtWidgets.QMessageBox.information(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "No profiles available",
                 "Create a profile before saving a setting to it.",
             )
@@ -498,7 +498,7 @@ class ProfileUI:
             else 0
         )
         profile_name, accepted = QtWidgets.QInputDialog.getItem(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Save setting to profile",
             f"Save the current value of '{path}' to:",
             profile_names,
@@ -517,7 +517,7 @@ class ProfileUI:
             )
         except Exception as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not save setting",
                 f"Could not save '{path}' to profile '{profile_name}': {error}",
             )
@@ -535,7 +535,7 @@ class ProfileUI:
                     profiles_with_setting.append(profile_name)
         except Exception as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not read profiles",
                 f"Could not check saved profile settings: {error}",
             )
@@ -543,7 +543,7 @@ class ProfileUI:
 
         if not profiles_with_setting:
             QtWidgets.QMessageBox.information(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "No saved value",
                 f"'{path}' is not saved in any profile.",
             )
@@ -555,7 +555,7 @@ class ProfileUI:
             else 0
         )
         profile_name, accepted = QtWidgets.QInputDialog.getItem(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Remove saved value from profile",
             f"Choose a profile to remove '{path}' from:",
             profiles_with_setting,
@@ -566,7 +566,7 @@ class ProfileUI:
             return
 
         answer = QtWidgets.QMessageBox.question(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Remove saved value?",
             f"Remove '{path}' from profile '{profile_name}'? The current value"
             " in the app will not change.",
@@ -582,7 +582,7 @@ class ProfileUI:
             self.profile_manager.remove_setting(profile_name, path)
         except Exception as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not remove saved value",
                 f"Could not remove '{path}' from profile '{profile_name}': {error}",
             )
@@ -592,7 +592,7 @@ class ProfileUI:
         if not name:
             return
         answer = QtWidgets.QMessageBox.question(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Delete profile?",
             f"Delete profile '{name}' and its saved settings and window layout?",
             QtWidgets.QMessageBox.StandardButton.Yes
@@ -1620,14 +1620,14 @@ self.settings.New(..., protected=<False/True>, set_before_connection=<None/False
             error = result.error
             if isinstance(error, FileNotFoundError) or "settings file" in str(error):
                 QtWidgets.QMessageBox.warning(
-                    self.app.ui,
+                    self.app._presentation.dialog_parent(),
                     "Profile settings not found",
                     f"Could not find the settings file for profile '{name}':\n"
                     f"{self.profiles_dir / name / 'settings.ini'}",
                 )
                 return
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not load profile",
                 f"Could not load profile '{name}'.\n\n{error}",
             )

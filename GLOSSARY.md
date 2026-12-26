@@ -85,6 +85,11 @@ _Avoid_: H5 browser
 **Presentation**
 An Application-wide strategy for displaying user-interface **Panels**.
 
+**Presentation Shell**
+The presentation-owned container around application-wide UI outside individual
+**Panels**, including main-window chrome, status bar, tree column, quick access,
+and dialog parenting.
+
 **Presentation Host**
 The runtime interface that installs and manages a selected **Presentation** without exposing Presentation-specific UI implementations to the **Application**.
 

@@ -34,7 +34,7 @@ class MenuRegistry:
         self._action_callbacks = set()
 
     def ensure_menu_bar(self) -> QtWidgets.QMenuBar:
-        ui = self.app.ui
+        ui = self.app._presentation.dialog_parent()
         menu_bar = getattr(ui, "menubar", None)
         if isinstance(menu_bar, QtWidgets.QMenuBar):
             menu_bar.setNativeMenuBar(False)
@@ -94,7 +94,7 @@ class MenuRegistry:
         menu = self.ensure_menu(menu_name, self.menu_title(menu_name))
         action = self.actions.get(name)
         if action is None:
-            action = QtGui.QAction(text, self.app.ui)
+            action = QtGui.QAction(text, self.app._presentation.dialog_parent())
             action.setObjectName(name)
             self.actions[name] = action
         action.setText(text)
@@ -127,7 +127,7 @@ class MenuRegistry:
         )
         action = self.actions.get(name)
         if action is None:
-            action = QtGui.QAction(text, self.app.ui)
+            action = QtGui.QAction(text, self.app._presentation.dialog_parent())
             action.setObjectName(name)
             self.actions[name] = action
         action.setText(text)

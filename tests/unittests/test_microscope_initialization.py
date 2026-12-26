@@ -147,6 +147,23 @@ class MicroscopeInitializationTest(unittest.TestCase):
         self.assertTrue(issubclass(BaseMicroscopeApp, QtCore.QObject))
         self.assertFalse(issubclass(BaseMicroscopeApp, BaseApp))
 
+    def test_ui_attribute_is_deprecated_compatibility_alias(self):
+        app = self._build_app()
+
+        with self.assertWarnsRegex(
+            DeprecationWarning,
+            "BaseMicroscopeApp\\.ui is deprecated",
+        ):
+            main_window = app.ui
+
+        self.assertIs(main_window, app._presentation.main_window)
+
+        with self.assertWarnsRegex(
+            DeprecationWarning,
+            "Setting BaseMicroscopeApp\\.ui is deprecated",
+        ):
+            app.ui = main_window
+
     def test_constructor_runs_phases_in_order(self):
         app = self._build_app()
 
@@ -178,9 +195,9 @@ class MicroscopeInitializationTest(unittest.TestCase):
 
     def test_fullscreen_window_is_constrained_to_available_screen(self):
         app = self._build_app()
-        available = app._available_screen_geometry(app.ui)
+        available = app._presentation.available_screen_geometry(app.ui)
 
-        geometry = app._constrained_geometry(
+        geometry = app._presentation.constrained_geometry(
             app.ui,
             [5000, 5000, 5000, 5000],
         )

@@ -49,9 +49,13 @@ class FavoritesWidget:
         )
 
         self.scroll_area.setVisible(self.has_items())
-        self.app.ui.quickaccess_scrollArea.setVisible(
-            self.has_items() or self.app.quickbar is not None
+        scroll_area = self.app._presentation.named_widget(
+            "quickaccess_scrollArea"
         )
+        if scroll_area is not None:
+            scroll_area.setVisible(
+                self.has_items() or self.app.quickbar is not None
+            )
         self.layout.addStretch()
 
     def add_lq_paths(self, lq_paths: list):

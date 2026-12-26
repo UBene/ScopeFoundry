@@ -1,23 +1,27 @@
 from qtpy import QtCore
 
 from .presentation_host import PresentationHost
+from .presentation_shell import PresentationShell
 
 
-class DetachedPresentation(PresentationHost):
+class DetachedPresentation(PresentationShell, PresentationHost):
+    def __init__(self, app):
+        PresentationShell.__init__(self, app)
+        PresentationHost.__init__(self, app)
     def capture_state(self) -> dict:
         app = self.app
         return {
             "presentation": "detached",
             "main": {
                 "geometry": (
-                    app.ui.geometry().x(),
-                    app.ui.geometry().y(),
-                    app.ui.geometry().width(),
-                    app.ui.geometry().height(),
+                    self.main_window.geometry().x(),
+                    self.main_window.geometry().y(),
+                    self.main_window.geometry().width(),
+                    self.main_window.geometry().height(),
                 ),
-                "maximized": app.ui.isMaximized(),
-                "minimized": app.ui.isMinimized(),
-                "fullscreen": app.ui.isFullScreen(),
+                "maximized": self.main_window.isMaximized(),
+                "minimized": self.main_window.isMinimized(),
+                "fullscreen": self.main_window.isFullScreen(),
             },
         }
 
@@ -27,20 +31,20 @@ class DetachedPresentation(PresentationHost):
         main_state = state.get("main", {})
         geometry = main_state.get("geometry")
         if geometry is not None:
-            self.app.ui.setGeometry(*geometry)
+            self.main_window.setGeometry(*geometry)
         if main_state.get("fullscreen", False):
-            self.app.ui.showFullScreen()
+            self.main_window.showFullScreen()
         elif main_state.get("maximized", False):
-            self.app.ui.showMaximized()
+            self.main_window.showMaximized()
         elif main_state.get("minimized", False):
-            self.app.ui.showMinimized()
+            self.main_window.showMinimized()
     def setup_ui(self) -> None:
         app = self.app
-        mdi_area = getattr(app.ui, "mdiArea", None)
+        mdi_area = getattr(self.main_window, "mdiArea", None)
         if mdi_area is not None:
             mdi_area.setVisible(False)
             mdi_area.setMinimumSize(QtCore.QSize(0, 0))
-        quickaccess = getattr(app.ui, "quickaccess_scrollArea", None)
+        quickaccess = getattr(self.main_window, "quickaccess_scrollArea", None)
         if quickaccess is not None:
             quickaccess.setVisible(False)
         app.logging_subwin = self.add_panel("log", "Log", app.logging_widget)

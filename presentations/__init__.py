@@ -3,6 +3,7 @@ from .mdi import MdiPresentation
 from .detached import DetachedPresentation
 from .docked import DockedPresentation
 from .presentation_host import PresentationHost
+from .presentation_shell import PresentationShell
 
 
 def create_presentation(app, presentation):
@@ -22,5 +23,6 @@ __all__ = [
     "DetachedPresentation",
     "DockedPresentation",
     "PresentationHost",
+    "PresentationShell",
     "create_presentation",
 ]
