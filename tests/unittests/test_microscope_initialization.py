@@ -54,6 +54,10 @@ class FigureHardware(HardwareComponent):
         self.settings.New("value", float, initial=1.0)
 
 
+class SecondFigureMeasurement(FigureMeasurement):
+    name = "second_figure_measurement"
+
+
 class FileUiMeasurement(Measurement):
     name = "file_ui_measurement"
     ui_filename = "does_not_need_to_exist_in_no_ui_mode.ui"
@@ -559,6 +563,20 @@ class MicroscopeInitializationTest(unittest.TestCase):
         self.assertEqual(app.measurement.figure_phase, "components_in_progress")
         self.assertTrue(app.favorites_widget.has_items())
         self.assertIs(app.quickbar, app.phase3_quickbar)
+
+    def test_measurement_tree_follows_collection_order(self):
+        app = self._build_app()
+
+        second = app.add_measurement(SecondFigureMeasurement(app))
+
+        tree_names = [
+            app.mm_tree.topLevelItem(index).text(0)
+            for index in range(app.mm_tree.topLevelItemCount())
+        ]
+        self.assertEqual(
+            tree_names,
+            [app.measurement.name, second.name],
+        )
 
     def test_component_removal_signal_cleans_ui_registration(self):
         app = self._build_app()

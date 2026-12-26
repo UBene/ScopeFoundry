@@ -169,8 +169,8 @@ def new_tree_widget(
         partial(on_right_click, tree=tree_widget)
     )
 
-    for obj in objs:
-        SubtreeManager(tree_widget, obj, include, exclude)
+    for index, obj in enumerate(objs):
+        SubtreeManager(tree_widget, obj, include, exclude, index=index)
 
     return tree_widget
 

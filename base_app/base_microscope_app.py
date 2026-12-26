@@ -659,7 +659,7 @@ class BaseMicroscopeApp(QtCore.QObject):
     def _on_hardware_added_ui(self, hw: HardwareProtocol) -> None:
         from ..dynamical_widgets.tree_widget import SubtreeManager
 
-        index = len(self.hardware) - 1 - list(self.hardware).index(hw.name)
+        index = list(self.hardware).index(hw.name)
         SubtreeManager(self.hw_tree, hw, index=index)
         hw.operations.set_shortcut_parent(self._presentation.dialog_parent())
 
@@ -671,7 +671,7 @@ class BaseMicroscopeApp(QtCore.QObject):
     def _on_measurement_added_ui(self, measure: MeasurementProtocol) -> None:
         from ..dynamical_widgets.tree_widget import SubtreeManager
 
-        index = len(self.measurements) - 1 - list(self.measurements).index(measure.name)
+        index = list(self.measurements).index(measure.name)
         SubtreeManager(self.mm_tree, measure, index=index)
         measure.operations.set_shortcut_parent(self._presentation.dialog_parent())
 
