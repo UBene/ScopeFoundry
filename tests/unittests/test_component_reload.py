@@ -182,6 +182,7 @@ class ReloadAppTests(unittest.TestCase):
             set_measurement_connection_visibility=lambda _measure, _hardware: None,
             add_lq_collection_to_settings_path=lambda _settings: None,
             _on_measure_hidden_changed=lambda _measure, _hidden: None,
+            load_measure_ui=Mock(),
         )
         app.measurements.add("test_measure", object())
         app.measurements.tombstone("test_measure")
@@ -202,6 +203,7 @@ class ReloadAppTests(unittest.TestCase):
 
         self.assertIs(result, replacement)
         self.assertIs(app.measurements["test_measure"], replacement)
+        app.load_measure_ui.assert_called_once_with(replacement)
 
 
 if __name__ == "__main__":
