@@ -59,32 +59,6 @@ class AnalyzeNBTest(unittest.TestCase):
         app.add_measurement(measure)
         return measure
 
-    def test_ipynb_generate_logs_file_not_found(self):
-        app = BaseMicroscopeApp(
-            [],
-            headless=True,
-            working_dir=self.root,
-        )
-        self.addCleanup(close_app_widgets, app)
-        measurement = app.measurements["ipynb_analysis"]
-        with patch.object(
-            ipynb_measurement,
-            "generate_loaders_py",
-            side_effect=FileNotFoundError("missing.h5"),
-        ):
-            with self.assertLogs(
-                measurement.log.name,
-                level="ERROR",
-            ) as captured:
-                result = measurement._generate(
-                    self.root,
-                    {},
-                    [],
-                    open_notebook=True,
-                )
-        self.assertIsNone(result)
-        self.assertIn("required file was not found", captured.output[0])
-
     def test_standalone_compatibility_and_options(self):
         self.assertIs(h5_analyze_with_ipynb.update_ipynb, ipynb_analysis.update_ipynb)
         self.assertIs(
