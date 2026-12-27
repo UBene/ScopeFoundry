@@ -105,6 +105,15 @@ view. MDI Presentation may represent a Panel as a subwindow or tab.
 **Status-bar Logging**
 The latest qualifying log record displayed on the main Application status bar.
 
+**Consol Logging**
+Log records written to the terminal stderr stream.
+
+**Log Entry**
+A timestamped record of Application activity or a reported condition.
+
+**Coalesced Log Entry**
+Consecutive equal **Log Entries** represented together with a count.
+
 **Presentation State**
 The persisted state needed to restore an Application's selected **Presentation**,
 including active Panel, window placement, and geometry.
@@ -143,6 +152,10 @@ _Avoid_: HDF5 file, data file
 
 **Dynamic Component Lifecycle**
 The discovery and persisted state behavior for restoring, adding, renaming, configuring, removing, and rolling back a **Component** after **Application** startup.
+
+**Application Restart**
+A lifecycle action that ends the current **Application** and begins a fresh **Application** lifecycle while restoring the latest saved Application state.
+_Distinct from_: **Component Reload**
 
 **Component Reload**
 A reset that replaces a running **Component** while preserving its kind, name, order, and persistent **Settings**. Runtime-only state belongs to the retired Component and is not transferred.

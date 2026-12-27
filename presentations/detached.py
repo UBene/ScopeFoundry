@@ -8,6 +8,10 @@ class DetachedPresentation(PresentationShell, PresentationHost):
     def __init__(self, app):
         PresentationShell.__init__(self, app)
         PresentationHost.__init__(self, app)
+
+    def status_bar_view_action_names(self) -> tuple:
+        return ("load_all_measurement_uis",)
+
     def capture_state(self) -> dict:
         app = self.app
         return {
@@ -47,8 +51,8 @@ class DetachedPresentation(PresentationShell, PresentationHost):
         quickaccess = getattr(self.main_window, "quickaccess_scrollArea", None)
         if quickaccess is not None:
             quickaccess.setVisible(False)
-        app.logging_subwin = self.add_panel("log", "Log", app.logging_widget)
         app.console_subwin = self.add_panel("console", "Console", app.console_widget)
+        app.console_subwin.hide()
 
     def teardown_ui(self) -> None:
         self.remove_menu_actions()

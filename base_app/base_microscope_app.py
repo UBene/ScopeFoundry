@@ -3,6 +3,7 @@ import html
 import inspect
 import json
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -15,14 +16,17 @@ from typing import Any, Dict, List, Optional, Protocol, Tuple
 from qtpy import QtCore, QtGui, QtWidgets
 
 from .auto_color import auto_color
-from .console_widget import new_console_widget, shutdown_console_widget
-from .logging_widget import LoggingWidget
+from .console_widget import shutdown_console_widget
 from .base_app import EventFilter, WRITE_RES, get_missing_component
 from .configuration_handler import ConfigurationHandler
 from .profile_manager import ProfileManager
 from .state_history import StateHistoryManager
 
-from .logging_handlers import HtmlHandler, StatusBarHandler, new_log_file_handler
+from .logging_handlers import (
+    StatusBarHandler,
+    new_log_file_handler,
+    new_consol_handler,
+)
 from .show_io_report_dialog import show_io_report_dialog
 from ..presentations import (
     create_presentation,
@@ -72,6 +76,9 @@ class HardwareProtocol(Protocol):
 
     def connect(self): ...
     def disconnect(self): ...
+
+
+RESTART_EXIT_CODE = 75
 
 
 class BaseMicroscopeApp(QtCore.QObject):
@@ -160,16 +167,6 @@ class BaseMicroscopeApp(QtCore.QObject):
             self.enable_console = (
                 False if headless else kwargs.get("enable_console", True)
             )
-            self.enable_html_handler = (
-                False
-                if headless
-                else kwargs.get(
-                    "enable_html_handler",
-                    kwargs.get("enable_html_logging", True),
-                )
-            )
-            self._html_handler = None
-            self._html_log_handler = None
             self._setup_qtapp(argv)
             self.q_object = QtCore.QObject()
             self._setup_logging_core()
@@ -213,6 +210,7 @@ class BaseMicroscopeApp(QtCore.QObject):
             )
 
             self.configuration_handler = ConfigurationHandler(self)
+            self._setup_consol_logging()
             from ..recommendations import RecommendationEngine
 
             try:
@@ -242,6 +240,7 @@ class BaseMicroscopeApp(QtCore.QObject):
             self.dynamic_components = DynamicComponents(self)
             history_dir = self.profile_manager.store.profiles_dir / "history"
             self.state_history = StateHistoryManager(self, history_dir)
+            self._restart_requested = False
             self.logo_path = str(self.icons_path / "scopefoundry_logo2B_1024.png")
             self.quickbar = None
         except Exception:
@@ -278,6 +277,16 @@ class BaseMicroscopeApp(QtCore.QObject):
             else:
                 self._finalize_component_ui()
                 self.profile_ui.initialize_startup_profile()
+                if getattr(self, "_presentation", None) is not None:
+                    self._presentation.hide_initial_auxiliary_panels()
+            if os.environ.pop("SCOPEFOUNDRY_RESTART", ""):
+                entries = self.state_history.entry_paths()
+                if entries:
+                    _, snapshot_path = entries[-1]
+                    self.state_history.restore_snapshot(
+                        snapshot_path.name,
+                        restore_window_positions=not self.no_ui,
+                    )
         except Exception:
             self._initialization_phase = "failed"
             raise
@@ -320,10 +329,29 @@ class BaseMicroscopeApp(QtCore.QObject):
     def this_filename(self) -> str:
         return Path(__file__).name
 
+    @property
+    def ui(self):
+        warnings.warn(
+            "BaseMicroscopeApp.ui is deprecated; use the Presentation API",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        presentation = getattr(self, "_presentation", None)
+        return getattr(presentation, "main_window", None)
+
+    @ui.setter
+    def ui(self, value):
+        warnings.warn(
+            "Setting BaseMicroscopeApp.ui is deprecated",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+
     def setup_dark_mode_option(self, dark_mode: bool = None) -> None:
         presentation = getattr(self, "_presentation", None)
         if presentation is None:
             from ..presentations.presentation_shell import PresentationShell
+
             presentation = PresentationShell(self)
         presentation.setup_dark_mode(dark_mode)
 
@@ -336,6 +364,51 @@ class BaseMicroscopeApp(QtCore.QObject):
             self._prepare_for_close()
         finally:
             self._cleanup_resources()
+
+    def _resolve_restart_project_folder(self) -> Path:
+        try:
+            project_folder = self.configuration_handler.get_project_folder()
+        except (OSError, ValueError, AttributeError):
+            project_folder = None
+
+        if project_folder is None:
+            implementation_path = (
+                Path(getattr(self, "implementation_path", Path.cwd()))
+                .expanduser()
+                .resolve()
+            )
+            marker = Path(".scopefoundry") / "tools.ini"
+            for candidate in (implementation_path, *implementation_path.parents):
+                if (candidate / marker).is_file():
+                    project_folder = candidate
+                    break
+            if project_folder is None:
+                project_folder = implementation_path
+
+        return Path(project_folder).expanduser().resolve()
+
+    def _derive_restart_module_name(self, project_folder: Path) -> Optional[str]:
+        implementation_file = getattr(self, "implementation_file", None)
+        if implementation_file is None:
+            return None
+
+        implementation_file = Path(implementation_file).expanduser().resolve()
+        implementation_path = implementation_file.parent
+        try:
+            relative_path = implementation_path.relative_to(project_folder)
+        except ValueError:
+            relative_path = Path()
+
+        if implementation_file.name == "__init__.py":
+            parts = (
+                list(relative_path.parts) + [implementation_path.name]
+                if relative_path.parts
+                else [implementation_path.name]
+            )
+        else:
+            parts = list(relative_path.parts) + [implementation_file.stem]
+
+        return ".".join(part.replace("-", "_") for part in parts) or None
 
     def _cleanup_resources(self) -> None:
         if self._cleanup_started:
@@ -355,21 +428,20 @@ class BaseMicroscopeApp(QtCore.QObject):
             status_bar_handler.close()
             self._status_bar_handler = None
 
+        consol_handler = getattr(self, "_consol_handler", None)
+        if consol_handler is not None:
+            logging.getLogger().removeHandler(consol_handler)
+            consol_handler.close()
+            self._consol_handler = None
+
         root_logger = logging.getLogger()
-        handlers = (
-            getattr(self, "_html_handler", None),
-            getattr(self, "_html_log_handler", None),
-            getattr(self, "log_file_handler", None),
-        )
+        handlers = (getattr(self, "log_file_handler", None),)
         for handler in dict.fromkeys(
             handler for handler in handlers if handler is not None
         ):
             root_logger.removeHandler(handler)
             handler.close()
-        self._html_handler = None
-        self._html_log_handler = None
-
-        for widget_name in ("console_widget", "logging_widget"):
+        for widget_name in ("console_widget",):
             widget = getattr(self, widget_name, None)
             if widget is not None:
                 close_event_eater = getattr(widget, "closeEventEater", None)
@@ -394,14 +466,67 @@ class BaseMicroscopeApp(QtCore.QObject):
 
     def exec_(self) -> int:
         try:
-            return self.qtapp.exec_()
+            exit_code = self.qtapp.exec_()
         finally:
             self.close()
+
+        if getattr(self, "_restart_requested", False):
+            env = os.environ.copy()
+            env["SCOPEFOUNDRY_RESTART"] = "1"
+            project_folder = self._resolve_restart_project_folder()
+            os.chdir(project_folder)
+            original_argv = getattr(sys, "orig_argv", None)
+            if original_argv:
+                original_tail = list(original_argv)[1:]
+                if (
+                    original_tail
+                    and original_tail[0] not in ("-m", "-c")
+                    and str(original_tail[0]).endswith(".py")
+                ):
+                    module_name = self._derive_restart_module_name(project_folder)
+                    if module_name:
+                        argv = [sys.executable, "-m", module_name, *original_tail[1:]]
+                    else:
+                        argv = [sys.executable, *original_tail]
+                else:
+                    argv = [sys.executable, *original_tail]
+            else:
+                implementation_file = getattr(
+                    self,
+                    "implementation_file",
+                    Path(sys.argv[0]),
+                )
+                argv = [sys.executable, str(implementation_file)]
+                argv.extend(sys.argv[1:])
+            try:
+                os.execve(sys.executable, argv, env)
+            except OSError as error:
+                if hasattr(self, "log"):
+                    self.log.error(
+                        f"Could not replace the Application process: {error}"
+                    )
+            return RESTART_EXIT_CODE
+
+        return exit_code
+
+    def restart(self) -> bool:
+        """Request a clean Application restart after the event loop and resources close."""
+        if getattr(self, "_restart_requested", False):
+            return False
+
+        try:
+            self.state_history.save_snapshot("Application restarting")
+        except Exception:
+            self.log.exception("Could not save the Application state before restart")
+        self._restart_requested = True
+        QtWidgets.QApplication.quit()
+        return True
 
     def setup_console_widget(self, kernel: Any = None) -> QtWidgets.QWidget:
         presentation = getattr(self, "_presentation", None)
         if presentation is None:
             from ..presentations.presentation_shell import PresentationShell
+
             presentation = PresentationShell(self)
         return presentation.setup_console(kernel)
 
@@ -413,34 +538,26 @@ class BaseMicroscopeApp(QtCore.QObject):
         logging.getLogger("ipykernel.inprocess").setLevel(logging.WARN)
         logging.getLogger("LoggedQuantity").setLevel(logging.WARN)
         logging.getLogger("PyQt5").setLevel(logging.WARN)
-
-    def _setup_logging_ui(self) -> None:
-        if self.no_ui:
-            return
-        self.logging_widget = LoggingWidget()
-        self.logging_widget.setWindowIcon(
-            QtGui.QIcon(str(self.icons_path / "log_logo.png"))
-        )
-        if self.enable_html_handler:
-            handler = HtmlHandler(level=logging.DEBUG)
-            handler.new_log_signal.connect(self.logging_widget.on_new_log)
-            logging.getLogger().addHandler(handler)
-            self._html_handler = handler
-            self._html_log_handler = handler
+        self._logging_core_initialized = True
 
     def setup_logging(self) -> None:
-        """Initialize logging and its UI widget."""
+        """Initialize logging."""
         if not hasattr(self, "log"):
+            self.log = logging.getLogger(self.__class__.__name__)
+        if not hasattr(self, "_logging_core_initialized"):
             self._setup_logging_core()
-        if self._ui_only_call_unavailable("Creating logging UI"):
-            return
-        self._setup_logging_ui()
+
+    def _setup_logging_ui(self) -> None:
+        """Logging UI setup hook kept for presentation initialization compatibility."""
 
     def settings_save_ini_ask(self, dir: str = None, save_ro: bool = True) -> str:
         if self._ui_only_call_unavailable("Selecting a Settings file to save"):
             return ""
         fname, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self._presentation.dialog_parent(), caption="Save Settings", dir="", filter="Settings (*.ini)"
+            self._presentation.dialog_parent(),
+            caption="Save Settings",
+            dir="",
+            filter="Settings (*.ini)",
         )
         if fname:
             self.settings_save_ini(fname, save_ro=save_ro)
@@ -783,18 +900,118 @@ class BaseMicroscopeApp(QtCore.QObject):
         except Exception as error:
             self.log.exception("Could not reload component %s", component.name)
             QtWidgets.QMessageBox.warning(
-                self._presentation.dialog_parent(), "Component reload failed", str(error)
+                self._presentation.dialog_parent(),
+                "Component reload failed",
+                str(error),
             )
             return
         self.show_status_bar_msg(f"Reloaded component {replacement.name}", 5000)
 
     def _setup_log_file_handler(self) -> None:
+        enabled = self.configuration_handler.get_config_value(
+            "file_logging_enabled", True
+        )
+        level_name = self.configuration_handler.get_config_value(
+            "file_logging_level", "INFO"
+        )
+        if not isinstance(enabled, bool):
+            enabled = True
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "INFO"
+        self._apply_file_logging(enabled, level_name)
+
+    def _apply_file_logging(self, enabled: bool, level_name: str) -> None:
+        root_logger = logging.getLogger()
+        handler = getattr(self, "log_file_handler", None)
+        if handler is not None:
+            root_logger.removeHandler(handler)
+            handler.close()
+            self.log_file_handler = None
+        if not enabled:
+            return
         log_path = self.working_dir / "log"
         if not log_path.is_dir():
             log_path.mkdir(parents=True)
         _fname = f"{self.name}_log_{datetime.datetime.now():%y%m%d_%H%M%S}.txt"
-        self.log_file_handler = new_log_file_handler(log_path / _fname)
+        self.log_file_handler = new_log_file_handler(
+            log_path / _fname,
+            getattr(logging, level_name),
+        )
         logging.getLogger().addHandler(self.log_file_handler)
+
+    def set_file_logging_enabled(self, enabled: bool) -> None:
+        level_name = self.configuration_handler.get_config_value(
+            "file_logging_level", "INFO"
+        )
+        self.configuration_handler.set_config_value(
+            "file_logging_enabled", bool(enabled)
+        )
+        self._apply_file_logging(bool(enabled), level_name)
+
+    def set_file_logging_level(self, level_name: str) -> None:
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "INFO"
+        enabled = self.configuration_handler.get_config_value(
+            "file_logging_enabled", True
+        )
+        self.configuration_handler.set_config_value("file_logging_level", level_name)
+        self._apply_file_logging(bool(enabled), level_name)
+
+    def _setup_consol_logging(self) -> None:
+        configuration_handler = getattr(self, "configuration_handler", None)
+        if configuration_handler is None:
+            enabled = False
+            level_name = "DEBUG"
+        else:
+            enabled = configuration_handler.get_config_value(
+                "consol_logging_enabled", False
+            )
+            level_name = configuration_handler.get_config_value(
+                "consol_logging_level", "DEBUG"
+            )
+        if not isinstance(enabled, bool):
+            enabled = False
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "DEBUG"
+        self._apply_consol_logging(enabled, level_name)
+
+    def _apply_consol_logging(self, enabled: bool, level_name: str) -> None:
+        root_logger = logging.getLogger()
+        handler = getattr(self, "_consol_handler", None)
+        if not enabled:
+            if handler is not None:
+                root_logger.removeHandler(handler)
+                handler.close()
+                self._consol_handler = None
+            return
+        level = getattr(logging, level_name)
+        if handler is None:
+            handler = new_consol_handler(level)
+            root_logger.addHandler(handler)
+        else:
+            handler.setLevel(level)
+            if handler not in root_logger.handlers:
+                root_logger.addHandler(handler)
+        print(f"Consol logging applied: enabled={enabled}, level={level_name}")
+        self._consol_handler = handler
+
+    def set_consol_logging_enabled(self, enabled: bool) -> None:
+        level_name = self.configuration_handler.get_config_value(
+            "consol_logging_level", "DEBUG"
+        )
+        self.configuration_handler.set_config_value(
+            "consol_logging_enabled", bool(enabled)
+        )
+        self._apply_consol_logging(bool(enabled), level_name)
+
+    def set_consol_logging_level(self, level_name: str) -> None:
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "DEBUG"
+        enabled = self.configuration_handler.get_config_value(
+            "consol_logging_enabled", False
+        )
+        self.configuration_handler.set_config_value("consol_logging_level", level_name)
+        self._apply_consol_logging(bool(enabled), level_name)
 
     def _setup_status_bar_logging(self) -> None:
         enabled = self.configuration_handler.get_config_value(
@@ -822,7 +1039,7 @@ class BaseMicroscopeApp(QtCore.QObject):
             self._presentation.set_status_bar_style("")
             label = getattr(self, "_status_bar_message_label", None)
             if label is not None:
-                label.clear()
+                label.set_rich_text("")
             return
 
         handler = StatusBarHandler(
@@ -855,23 +1072,8 @@ class BaseMicroscopeApp(QtCore.QObject):
     def show_status_bar_msg(self, msg: str, timeout: int = 2000) -> None:
         if self._ui_only_call_unavailable("Status-bar messages"):
             return
-        label = getattr(self, "_status_bar_message_label", None)
-        if label is None:
-            label = QtWidgets.QLabel()
-            label.setTextFormat(QtCore.Qt.TextFormat.RichText)
-            label.setSizePolicy(
-                QtWidgets.QSizePolicy.Policy.Ignored,
-                QtWidgets.QSizePolicy.Policy.Preferred,
-            )
-            self._status_bar_message_label = label
-            self._presentation.add_status_bar_widget(label)
-
-        label.setMaximumWidth(
-            self._status_bar_message_max_width(
-                self._presentation.status_bar_width()
-            )
-        )
-        label.setText(self._format_status_bar_message(msg))
+        rich_text = self._format_status_bar_message(msg)
+        label = self._presentation.set_status_bar_message(rich_text)
 
         generation = getattr(self, "_status_bar_message_generation", 0) + 1
         self._status_bar_message_generation = generation
@@ -879,7 +1081,7 @@ class BaseMicroscopeApp(QtCore.QObject):
             QtCore.QTimer.singleShot(
                 timeout,
                 lambda: (
-                    label.clear()
+                    label.set_rich_text("")
                     if getattr(self, "_status_bar_message_generation", 0) == generation
                     else None
                 ),
@@ -913,9 +1115,6 @@ class BaseMicroscopeApp(QtCore.QObject):
 
     def _show_console(self, checked: bool = False) -> None:
         self._presentation.show_panel("console")
-
-    def _show_log_viewer(self, checked: bool = False) -> None:
-        self._presentation.show_panel("log")
 
     def _on_measure_hidden_changed(self, measure: MeasurementProtocol, hidden) -> None:
         """Hiding only hides the window; ui and subwin stay alive."""
@@ -1010,15 +1209,6 @@ class BaseMicroscopeApp(QtCore.QObject):
             shortcut="Alt+C",
         )
         console_action.setIcon(self.console_widget.windowIcon())
-        log_action = registry.add_action(
-            "window",
-            "log_viewer",
-            "Log Viewer",
-            callback=self._show_log_viewer,
-            shortcut="Alt+L",
-        )
-        log_action.setIcon(self.logging_widget.windowIcon())
-
         registry.add_separator("file")
         registry.add_submenu_action(
             "file",
@@ -1069,6 +1259,7 @@ class BaseMicroscopeApp(QtCore.QObject):
 
         self.profile_ui.setup_menu(self.menu_registry)
         self._presentation.install_menu_actions()
+        self._presentation.setup_status_bar_buttons()
 
     def _post_setup_ui_quickaccess(self) -> None:
         self._presentation.setup_quickaccess()
@@ -1511,7 +1702,10 @@ class BaseMicroscopeApp(QtCore.QObject):
         if self._ui_only_call_unavailable("Showing the Settings save dialog"):
             return
         fname, selectedFilter = QtWidgets.QFileDialog.getSaveFileName(
-            self._presentation.dialog_parent(), "Save Settings file", "", "Settings File (*.ini)"
+            self._presentation.dialog_parent(),
+            "Save Settings file",
+            "",
+            "Settings File (*.ini)",
         )
         if fname:
             self.settings_save_ini(fname)

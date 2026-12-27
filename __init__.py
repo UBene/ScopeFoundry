@@ -8,7 +8,7 @@ from .h5_analyze_with_ipynb import analyze_with_ipynb
 from .component_collection import ComponentCollection
 
 
-from ScopeFoundry.scanning import (
+from .scanning import (
     BaseRaster2DScan,
     BaseRaster3DScan,
     BaseRaster2DSlowScan,

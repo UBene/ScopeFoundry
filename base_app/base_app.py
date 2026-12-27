@@ -7,6 +7,7 @@ UI enhancements by Ed Barnard, Alan Buckley
 
 import asyncio
 import enum
+import os
 from functools import partial
 import logging
 import sys
@@ -93,6 +94,9 @@ class EventFilter(QtCore.QObject):
         self.app_settings = settings
 
 
+RESTART_EXIT_CODE = 75
+
+
 class BaseApp(QtCore.QObject):
 
     name = "ScopeFoundry"
@@ -101,6 +105,7 @@ class BaseApp(QtCore.QObject):
         super().__init__()
         self._close_prepared = False
         self._cleanup_started = False
+        self._restart_requested = False
 
         self.icons_path = Path(__file__).parent / "icons"
         headless = kwargs.get("headless", False)
@@ -129,7 +134,6 @@ class BaseApp(QtCore.QObject):
         self._widgets_managers_ = []
         self._setting_paths: SETTINGS_PATH_TYPE = {}
         self.favorites_widget = new_favorites_widget(self)
-        self.favorites_widget.main_widget.setMaximumWidth(300)
         self.operations = Operations(path="app")
 
         self.event_filter = EventFilter(self.qtapp)
@@ -263,9 +267,49 @@ class BaseApp(QtCore.QObject):
 
     def exec_(self) -> int:
         try:
-            return self.qtapp.exec_()
+            exit_code = self.qtapp.exec_()
         finally:
             self.close()
+
+        if getattr(self, "_restart_requested", False):
+            env = os.environ.copy()
+            env["SCOPEFOUNDRY_RESTART"] = "1"
+            project_folder = getattr(self, "working_dir", None)
+            if project_folder is not None:
+                os.chdir(project_folder)
+            original_argv = getattr(sys, "orig_argv", None)
+            if original_argv:
+                argv = [sys.executable, *list(original_argv)[1:]]
+            else:
+                implementation_file = getattr(
+                    self,
+                    "implementation_file",
+                    Path(sys.argv[0]),
+                )
+                argv = [sys.executable, str(implementation_file)]
+                argv.extend(sys.argv[1:])
+            try:
+                os.execve(sys.executable, argv, env)
+            except OSError as error:
+                self.log.error(f"Could not replace the Application process: {error}")
+            return RESTART_EXIT_CODE
+
+        return exit_code
+
+    def restart(self) -> bool:
+        """Request a clean Application restart after the event loop and resources close."""
+        if getattr(self, "_restart_requested", False):
+            return False
+
+        state_history = getattr(self, "state_history", None)
+        if state_history is not None:
+            try:
+                state_history.save_snapshot("Application restarting")
+            except Exception:
+                self.log.exception("Could not save the Application state before restart")
+        self._restart_requested = True
+        QtWidgets.QApplication.quit()
+        return True
 
     def setup(self) -> None:
         pass

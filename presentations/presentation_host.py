@@ -58,3 +58,6 @@ class PresentationHost(ABC):
 
     def refresh_quickaccess(self) -> None:
         return None
+
+    def status_bar_view_action_names(self) -> tuple:
+        return ()

@@ -2,7 +2,7 @@ from typing import Optional
 
 from functools import partial
 
-from qtpy import QtCore, QtWidgets
+from qtpy import QtCore, QtGui, QtWidgets
 
 from ScopeFoundry.helper_funcs import ignore_on_close
 
@@ -14,6 +14,10 @@ class MdiPresentation(PresentationShell, PresentationHost):
     def __init__(self, app):
         PresentationShell.__init__(self, app)
         PresentationHost.__init__(self, app)
+
+    def status_bar_view_action_names(self) -> tuple:
+        return ("toggle_view_mode",)
+
     @staticmethod
     def _qrect_tuple(rect):
         return (rect.x(), rect.y(), rect.width(), rect.height())
@@ -50,11 +54,10 @@ class MdiPresentation(PresentationShell, PresentationHost):
                 if self.captures_tabbed_view()
                 else "subwindow"
             ),
-            "log": self._panel_state(app.logging_subwin, panel_order),
             "console": self._panel_state(app.console_subwin, panel_order),
         }
         for panel_id, panel in self.panels.items():
-            if panel_id in ("log", "console"):
+            if panel_id == "console":
                 continue
             if panel is not None:
                 state[panel_id] = self._panel_state(panel, panel_order)
@@ -86,8 +89,6 @@ class MdiPresentation(PresentationShell, PresentationHost):
                         self.main_window.col_splitter.setSizes(
                             panel_state["col_splitter_sizes"]
                         )
-            elif panel_id == "log":
-                self._restore_panel_state(app.logging_subwin, panel_state)
             elif panel_id == "console":
                 self._restore_panel_state(app.console_subwin, panel_state)
             elif panel_id.startswith("mm/"):
@@ -111,7 +112,6 @@ class MdiPresentation(PresentationShell, PresentationHost):
             (
                 (name, app_panel)
                 for name, app_panel in {
-                    "log": app.logging_subwin,
                     "console": app.console_subwin,
                     **{
                         panel_id: panel
@@ -251,12 +251,19 @@ class MdiPresentation(PresentationShell, PresentationHost):
         self.main_window.mdiArea.setVisible(True)
         self.main_window.mdiArea.setMinimumSize(QtCore.QSize(0, 0))
         self.main_window.quickaccess_scrollArea.setVisible(True)
+        splitter = self.main_window.col_splitter
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(8)
+        splitter.setCollapsible(0, False)
+        splitter.setCollapsible(1, False)
+        splitter.setCollapsible(2, False)
         self.main_window.col_splitter.setStretchFactor(0, 0)
-        self.main_window.col_splitter.setStretchFactor(1, 1)
+        self.main_window.col_splitter.setStretchFactor(1, 0)
+        self.main_window.col_splitter.setStretchFactor(2, 1)
         self.main_window.mdiArea.setTabsClosable(False)
         self.main_window.mdiArea.setTabsMovable(True)
-        app.logging_subwin = self.add_panel("log", "Log", app.logging_widget)
         app.console_subwin = self.add_panel("console", "Console", app.console_widget)
+        app.console_subwin.hide()
 
     def teardown_ui(self) -> None:
         self.remove_menu_actions()
@@ -264,6 +271,10 @@ class MdiPresentation(PresentationShell, PresentationHost):
     def install_menu_actions(self) -> None:
         registry = self.app.menu_registry
         window = registry.ensure_menu("window", "View")
+        tabbed = (
+            self.main_window.mdiArea.viewMode()
+            == QtWidgets.QMdiArea.ViewMode.TabbedView
+        )
         registry.add_submenu_separator("file", "legacy")
         registry.add_submenu_action(
             "file",
@@ -287,6 +298,7 @@ class MdiPresentation(PresentationShell, PresentationHost):
             callback=lambda _checked=False: self.set_tab_mode(),
             shortcut="Alt+T",
             checkable=True,
+            checked=tabbed,
         )
         registry.add_action(
             "window",
@@ -295,6 +307,33 @@ class MdiPresentation(PresentationShell, PresentationHost):
             callback=lambda _checked=False: self.set_subwindow_mode(),
             shortcut="Alt+W",
             checkable=True,
+            checked=not tabbed,
+        )
+        toggle_action = registry.add_action(
+            None,
+            "toggle_view_mode",
+            "Toggle Tab/Subwindow Mode",
+            callback=lambda _checked=False: self.toggle_view_mode(),
+            checkable=True,
+            checked=tabbed,
+        )
+        tab_pixmap = QtGui.QPixmap(32, 32)
+        tab_pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(tab_pixmap)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setPen(QtGui.QPen(QtGui.QColor("#6A6A6A"), 1.5))
+        painter.setBrush(QtGui.QColor("#F2F2F2"))
+        painter.drawRoundedRect(3, 7, 26, 21, 3, 3)
+        painter.setBrush(QtGui.QColor("#FFFFFF"))
+        painter.drawRoundedRect(7, 3, 18, 10, 3, 3)
+        painter.drawLine(7, 13, 25, 13)
+        painter.end()
+        toggle_action.setIcon(QtGui.QIcon(tab_pixmap))
+        toggle_action.setText("Tab Mode" if tabbed else "Subwindow Mode")
+        toggle_action.setToolTip(
+            "Switch to Subwindow Mode"
+            if tabbed
+            else "Switch to Tab Mode"
         )
         registry.add_action(
             "window",
@@ -316,6 +355,7 @@ class MdiPresentation(PresentationShell, PresentationHost):
             "load_window_positions",
             "tab_mode",
             "subwindow_mode",
+            "toggle_view_mode",
             "cascade",
             "tile",
         ):
@@ -325,11 +365,37 @@ class MdiPresentation(PresentationShell, PresentationHost):
         self.main_window.mdiArea.setViewMode(
             QtWidgets.QMdiArea.ViewMode.TabbedView
         )
+        registry = getattr(self.app, "menu_registry", None)
+        if registry is not None:
+            tab_action = registry.actions.get("tab_mode")
+            subwindow_action = registry.actions.get("subwindow_mode")
+            toggle_action = registry.actions.get("toggle_view_mode")
+            if tab_action is not None:
+                tab_action.setChecked(True)
+            if subwindow_action is not None:
+                subwindow_action.setChecked(False)
+            if toggle_action is not None:
+                toggle_action.setChecked(True)
+                toggle_action.setText("Tab Mode")
+                toggle_action.setToolTip("Switch to Subwindow Mode")
 
     def set_subwindow_mode(self) -> None:
         self.main_window.mdiArea.setViewMode(
             QtWidgets.QMdiArea.ViewMode.SubWindowView
         )
+        registry = getattr(self.app, "menu_registry", None)
+        if registry is not None:
+            tab_action = registry.actions.get("tab_mode")
+            subwindow_action = registry.actions.get("subwindow_mode")
+            toggle_action = registry.actions.get("toggle_view_mode")
+            if tab_action is not None:
+                tab_action.setChecked(False)
+            if subwindow_action is not None:
+                subwindow_action.setChecked(True)
+            if toggle_action is not None:
+                toggle_action.setChecked(False)
+                toggle_action.setText("Subwindow Mode")
+                toggle_action.setToolTip("Switch to Tab Mode")
 
     def toggle_view_mode(self) -> None:
         if (
@@ -355,6 +421,12 @@ class MdiPresentation(PresentationShell, PresentationHost):
             self.main_window.quickaccess_scrollArea.setVisible(True)
             layout = self.main_window.quickaccess_layout
             if layout.indexOf(app.quickbar) == -1:
+                app.quickbar.setMinimumWidth(0)
+                app.quickbar.setMaximumWidth(16777215)
+                app.quickbar.setSizePolicy(
+                    QtWidgets.QSizePolicy.Policy.Ignored,
+                    QtWidgets.QSizePolicy.Policy.Preferred,
+                )
                 layout.addWidget(app.quickbar)
         else:
             scroll_area.setVisible(False)
@@ -368,12 +440,12 @@ class MdiPresentation(PresentationShell, PresentationHost):
             QtWidgets.QAbstractScrollArea.SizeAdjustPolicy.AdjustIgnored
         )
         scroll_area.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Maximum,
+            QtWidgets.QSizePolicy.Policy.Ignored,
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
         if scroll_area.widget() is not None:
             scroll_area.widget().setSizePolicy(
-                QtWidgets.QSizePolicy.Policy.Maximum,
+                QtWidgets.QSizePolicy.Policy.Ignored,
                 QtWidgets.QSizePolicy.Policy.Preferred,
             )
 
@@ -381,6 +453,8 @@ class MdiPresentation(PresentationShell, PresentationHost):
             viewport_width = scroll_area.viewport().width()
             if scroll_area.widget() is not None:
                 scroll_area.widget().setFixedWidth(viewport_width)
+                scroll_area.widget().setMinimumWidth(0)
+                scroll_area.widget().setMaximumWidth(16777215)
 
         original_resize = scroll_area.resizeEvent
 

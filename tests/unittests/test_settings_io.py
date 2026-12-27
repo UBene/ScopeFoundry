@@ -76,14 +76,11 @@ class SettingsIOTest(unittest.TestCase):
                     working_dir=working_dir,
                     enable_console=False,
                     confirm_close=False,
-                    enable_html_handler=False,
                 )
             self.addCleanup(close_app_widgets, app)
 
             self.assertEqual(app.working_dir, working_dir.resolve())
             self.assertFalse(app.enable_console)
-            self.assertFalse(app.enable_html_handler)
-            self.assertIsNone(app._html_handler)
             self.assertFalse(app._confirm_close)
             self.assertTrue((working_dir / "data").is_dir())
             self.assertTrue((working_dir / "log").is_dir())

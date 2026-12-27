@@ -1,7 +1,9 @@
+import html
 from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
 
+from ..helper_funcs import open_file
 from ..helper_funcs import load_qt_ui_file
 from ..base_app.console_widget import new_console_widget
 from ..helper_funcs import get_scopefoundry_version
@@ -12,6 +14,42 @@ from ..dynamical_widgets import (
     new_widget,
     SearchField,
 )
+
+
+class RichTextStatusBarButton(QtWidgets.QPushButton):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._rich_text = ""
+
+    def set_rich_text(self, rich_text: str) -> None:
+        self._rich_text = rich_text
+        document = QtGui.QTextDocument()
+        document.setHtml(rich_text)
+        self.setText(document.toPlainText())
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        if not self._rich_text:
+            super().paintEvent(event)
+            return
+
+        option = QtWidgets.QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = ""
+
+        painter = QtWidgets.QStylePainter(self)
+        painter.drawControl(QtWidgets.QStyle.ControlElement.CE_PushButton, option)
+
+        document = QtGui.QTextDocument()
+        document.setHtml(self._rich_text)
+        rect = self.contentsRect().adjusted(4, 0, -4, 0)
+        document.setTextWidth(max(1, rect.width()))
+        painter.save()
+        document_height = document.size().height()
+        vertical_offset = max(0, (rect.height() - document_height) / 2)
+        painter.translate(rect.left(), rect.top() + vertical_offset)
+        document.drawContents(painter)
+        painter.restore()
 
 
 class ScreenConstraintFilter(QtCore.QObject):
@@ -56,7 +94,6 @@ class PresentationShell:
         self.setup_console()
         app._setup_logging_ui()
         app.favorites_widget = new_favorites_widget(app)
-        app.favorites_widget.main_widget.setMaximumWidth(300)
 
         from ..base_app.recommendations_ui import RecommendationsUI
         from ..base_app.profile_ui import ProfileUI
@@ -88,8 +125,9 @@ class PresentationShell:
             confirm_on_close(
                 widget=main_window,
                 title=f"Close {app.name}",
-                message=f"Do you wish to shut down {app.name}",
+                message=f"Shut down or restart {app.name}?",
                 func_on_close=app._prepare_for_close,
+                func_on_restart=app.restart,
             )
         app._setup_status_bar_logging()
 
@@ -108,6 +146,7 @@ class PresentationShell:
         app._post_setup_ui_quickaccess()
         self.setup_logo()
         app._add_docs_to_help_menu()
+        self.hide_initial_auxiliary_panels()
 
     def compatible_main_window(self):
         return self.main_window
@@ -138,11 +177,141 @@ class PresentationShell:
         statusbar = getattr(self.main_window, "statusbar", None)
         if statusbar is not None:
             statusbar.clearMessage()
+        self.clear_status_bar_message()
+
+    def clear_status_bar_message(self) -> None:
+        button = getattr(self, "_status_bar_message_button", None)
+        if button is not None:
+            button.set_rich_text("")
+        menu = getattr(self, "_status_bar_history_menu", None)
+        if menu is not None:
+            menu.close()
+
+    def set_status_bar_message(self, rich_text: str) -> QtWidgets.QPushButton:
+        button = getattr(self, "_status_bar_message_button", None)
+        if button is None:
+            button = RichTextStatusBarButton()
+            button.setObjectName("status_bar_message_button")
+            button.setFlat(True)
+            button.setStyleSheet(
+                "QPushButton { text-align: left; padding-left: 4px; }"
+            )
+            button.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Ignored,
+                QtWidgets.QSizePolicy.Policy.Preferred,
+            )
+            button.setMinimumWidth(0)
+            button.clicked.connect(
+                lambda _checked=False: self.show_status_bar_history()
+            )
+            self._status_bar_message_button = button
+            self.app._status_bar_message_label = button
+            self.add_status_bar_widget(button)
+        button.setMaximumWidth(max(0, int(self.status_bar_width())))
+        button.set_rich_text(rich_text)
+        document = QtGui.QTextDocument()
+        document.setHtml(rich_text)
+        button.setToolTip(document.toPlainText())
+        return button
+
+    def show_status_bar_history(self) -> None:
+        button = getattr(self, "_status_bar_message_button", None)
+        if button is None:
+            return
+        menu = getattr(self, "_status_bar_history_menu", None)
+        if menu is None:
+            menu = QtWidgets.QMenu(button)
+            menu.setTitle("Recent log entries")
+            self._status_bar_history_menu = menu
+        self._populate_status_bar_history(menu)
+        if not menu.actions():
+            return
+        menu.popup(button.mapToGlobal(QtCore.QPoint(0, -menu.sizeHint().height())))
+
+    def _populate_status_bar_history(self, menu) -> None:
+        menu.clear()
+        handler = getattr(self.app, "_status_bar_handler", None)
+        if handler is not None:
+            for entry in handler.history:
+                count = f" (x{entry['count']})" if entry["count"] > 1 else ""
+                text = (
+                    f"{html.escape(entry['timestamp'])} | "
+                    f"<b>{html.escape(entry['level'])}</b> | "
+                    f"{html.escape(entry['logger'])}: "
+                    f"{html.escape(entry['message'])}{html.escape(count)}"
+                )
+                row = QtWidgets.QWidget(menu)
+                layout = QtWidgets.QHBoxLayout(row)
+                layout.setContentsMargins(8, 4, 8, 4)
+                label = QtWidgets.QLabel(text, row)
+                label.setTextFormat(QtCore.Qt.TextFormat.RichText)
+                label.setTextInteractionFlags(
+                    QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
+                )
+                label.setWordWrap(True)
+                label.setMinimumWidth(360)
+                label.setMaximumWidth(900)
+                layout.addWidget(label)
+                row_action = QtWidgets.QWidgetAction(menu)
+                row_action.setDefaultWidget(row)
+                menu.addAction(row_action)
+        menu.addSeparator()
+        full_log_action = menu.addAction("FULL LOG")
+        full_log_action.triggered.connect(
+            lambda _checked=False: self.open_full_log()
+        )
+        reset_action = menu.addAction("RESET")
+        reset_action.triggered.connect(
+            lambda _checked=False: self.reset_status_bar_history()
+        )
+
+    def open_full_log(self) -> None:
+        handler = getattr(self.app, "log_file_handler", None)
+        if handler is None:
+            self.app.log.warning("Full log file is unavailable --> Enable File Logging")
+            return
+        handler.flush()
+        path = getattr(handler, "path", None)
+        if not path:
+            self.app.log.warning("Full log file is unavailable --> Enable File Logging")
+            return
+        log_path = Path(path).resolve()
+        if not log_path.is_file():
+            self.app.log.warning(
+                "Full log file does not exist: %s --> Enable File Logging",
+                log_path,
+            )
+            return
+        open_file(str(log_path))
+
+    def reset_status_bar_history(self) -> None:
+        handler = getattr(self.app, "_status_bar_handler", None)
+        if handler is not None:
+            handler.reset()
+        self.clear_status_bar_message()
 
     def add_status_bar_widget(self, widget) -> None:
         statusbar = getattr(self.main_window, "statusbar", None)
         if statusbar is not None:
             statusbar.addWidget(widget, 1)
+            if getattr(statusbar, "_presentation_status_bar_resize_filter", None) is None:
+                app = self.app
+
+                class _StatusBarResizeFilter(QtCore.QObject):
+                    def eventFilter(self, obj, event):
+                        if event.type() == QtCore.QEvent.Type.Resize:
+                            label = getattr(
+                                app,
+                                "_status_bar_message_label",
+                                None,
+                            )
+                            if label is not None:
+                                label.setMaximumWidth(max(0, obj.width()))
+                        return False
+
+                resize_filter = _StatusBarResizeFilter(statusbar)
+                statusbar._presentation_status_bar_resize_filter = resize_filter
+                statusbar.installEventFilter(resize_filter)
 
     def set_status_bar_style(self, style: str) -> None:
         statusbar = getattr(self.main_window, "statusbar", None)
@@ -151,6 +320,160 @@ class PresentationShell:
 
     def status_bar_width(self) -> int:
         return 0 if self.main_window is None else self.main_window.width()
+
+    def add_status_bar_control(self, widget) -> None:
+        statusbar = getattr(self.main_window, "statusbar", None)
+        container = getattr(
+            statusbar,
+            "_presentation_status_bar_buttons",
+            None,
+        ) if statusbar is not None else None
+        if container is None:
+            return
+        layout = container.layout()
+        if layout is not None and layout.indexOf(widget) == -1:
+            layout.addWidget(widget)
+
+    def hide_initial_auxiliary_panels(self) -> None:
+        for panel_name in ("console_subwin",):
+            panel = getattr(self.app, panel_name, None)
+            if panel is not None:
+                panel.hide()
+
+    def setup_status_bar_buttons(self) -> None:
+        statusbar = getattr(self.main_window, "statusbar", None)
+        if statusbar is None:
+            return
+
+        existing = getattr(statusbar, "_presentation_status_bar_buttons", None)
+        if existing is not None:
+            existing.deleteLater()
+
+        registry = getattr(self.app, "menu_registry", None)
+        if registry is None:
+            return
+
+        favorites = self.named_widget("quickaccess_scrollArea")
+        tree = self.named_widget("lq_trees_widget")
+
+        favorites_action = registry.add_action(
+            "window",
+            "show_favorites",
+            "Show Favorites",
+            callback=self.toggle_favorites,
+            checkable=True,
+            checked=favorites is not None and favorites.isVisible(),
+        )
+        favorites_action.setIcon(
+            QtGui.QIcon(str(self.app.icons_path / "favorite.png"))
+        )
+        tree_action = registry.add_action(
+            "window",
+            "show_tree",
+            "Show Tree",
+            callback=self.toggle_tree,
+            checkable=True,
+            checked=tree is not None and tree.isVisible(),
+        )
+        tree_pixmap = QtGui.QPixmap(32, 32)
+        tree_pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(tree_pixmap)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setPen(QtCore.Qt.PenStyle.NoPen)
+        painter.setBrush(QtGui.QColor("#7A4A24"))
+        painter.drawRoundedRect(13, 20, 6, 9, 2, 2)
+        painter.setBrush(QtGui.QColor("#3F7D44"))
+        painter.drawEllipse(6, 7, 20, 18)
+        painter.drawEllipse(10, 2, 12, 12)
+        painter.end()
+        tree_action.setIcon(QtGui.QIcon(tree_pixmap))
+
+        container = QtWidgets.QWidget(statusbar)
+        container.setObjectName("presentation_status_bar_buttons")
+        layout = QtWidgets.QHBoxLayout(container)
+        layout.setContentsMargins(2, 0, 2, 0)
+        layout.setSpacing(2)
+
+        def add_action_button(name: str) -> None:
+            action = registry.actions.get(name)
+            if action is None:
+                return
+            button = QtWidgets.QToolButton(container)
+            button.setObjectName(f"status_bar_{name}")
+            button.setAutoRaise(True)
+            button.setDefaultAction(action)
+            button.setToolTip(action.text().replace("&", ""))
+            if name == "show_favorites":
+                button.setToolButtonStyle(
+                    QtCore.Qt.ToolButtonStyle.ToolButtonIconOnly
+                )
+                button.setFixedSize(22, 22)
+            elif name == "show_tree":
+                button.setToolButtonStyle(
+                    QtCore.Qt.ToolButtonStyle.ToolButtonIconOnly
+                )
+                button.setFixedSize(22, 22)
+            elif name == "toggle_view_mode":
+                button.setToolButtonStyle(
+                    QtCore.Qt.ToolButtonStyle.ToolButtonIconOnly
+                )
+                button.setFixedSize(22, 22)
+            elif name in ("show_settings", "reload_codes"):
+                button.setToolButtonStyle(
+                    QtCore.Qt.ToolButtonStyle.ToolButtonIconOnly
+                )
+                button.setFixedSize(22, 22)
+            layout.addWidget(button)
+
+        add_action_button("show_favorites")
+        add_action_button("show_tree")
+        for name in getattr(self, "status_bar_view_action_names", lambda: ())():
+            add_action_button(name)
+
+        if "show_settings" in registry.actions:
+            registry.actions["show_settings"].setIcon(
+                QtGui.QIcon(str(self.app.settings_icon_path))
+            )
+            add_action_button("show_settings")
+
+        reload_action = registry.add_action(
+            None,
+            "reload_codes",
+            "Reload Codes",
+            callback=lambda _checked=False: self.app.reload_codes(),
+        )
+        reload_action.setIcon(
+            QtWidgets.QApplication.style().standardIcon(
+                QtWidgets.QStyle.StandardPixmap.SP_BrowserReload
+            )
+        )
+        add_action_button("reload_codes")
+
+        statusbar._presentation_status_bar_buttons = container
+        statusbar.insertWidget(0, container, 0)
+        statusbar.setContentsMargins(0, 0, 0, 0)
+
+    def toggle_favorites(self, checked=None) -> None:
+        widget = self.named_widget("quickaccess_scrollArea")
+        if widget is None:
+            return
+        visible = not widget.isVisible() if checked is None else bool(checked)
+        widget.setVisible(visible)
+        action = getattr(self.app, "menu_registry", None)
+        action = action.actions.get("show_favorites") if action is not None else None
+        if action is not None:
+            action.setChecked(visible)
+
+    def toggle_tree(self, checked=None) -> None:
+        widget = self.named_widget("lq_trees_widget")
+        if widget is None:
+            return
+        visible = not widget.isVisible() if checked is None else bool(checked)
+        widget.setVisible(visible)
+        action = getattr(self.app, "menu_registry", None)
+        action = action.actions.get("show_tree") if action is not None else None
+        if action is not None:
+            action.setChecked(visible)
 
     def add_to_tree_column(self, widget) -> None:
         tree_layout = getattr(self.main_window, "tree_layout", None)
@@ -211,10 +534,6 @@ class PresentationShell:
             QtWidgets.QSizePolicy.Policy.Minimum,
             QtWidgets.QSizePolicy.Policy.Maximum,
         )
-        settings_btn = QtWidgets.QPushButton(" Preferences")
-        app.settings_btn = settings_btn
-        settings_btn.clicked.connect(lambda _checked=False: app.show_app_settings())
-        settings_btn.setIcon(QtGui.QIcon(str(app.settings_icon_path)))
         recommendation_btn = QtWidgets.QPushButton()
         recommendation_btn.setObjectName("recommendation_indicator")
         recommendation_btn.setText("")
@@ -226,12 +545,7 @@ class PresentationShell:
         app.recommendation_btn = recommendation_btn
         if hasattr(app, "recommendations_ui"):
             app.recommendations_ui.set_recommendation_button(recommendation_btn)
-        reload_btn = app.operations.new_button("Reload_Codes")
-        reload_btn.setText("")
-        reload_btn.setFixedWidth(20)
         app._app_widget_buttons_layout = QtWidgets.QHBoxLayout()
-        app._app_widget_buttons_layout.addWidget(reload_btn)
-        app._app_widget_buttons_layout.addWidget(settings_btn)
         app._app_widget_buttons_layout.addWidget(recommendation_btn)
         app_widget.layout().addLayout(app._app_widget_buttons_layout)
         app_widget.setObjectName("app_settings")
@@ -491,6 +805,54 @@ class PresentationShell:
 
             logging_tab = QtWidgets.QWidget()
             logging_layout = QtWidgets.QVBoxLayout(logging_tab)
+            performance_warning = QtWidgets.QLabel(
+                "Logging might hamper performance."
+            )
+            performance_warning.setWordWrap(True)
+            logging_layout.addWidget(performance_warning)
+
+            consol_logging_group = QtWidgets.QGroupBox("Consol logging")
+            consol_logging_layout = QtWidgets.QFormLayout(consol_logging_group)
+            consol_enabled = QtWidgets.QCheckBox()
+            consol_enabled.setChecked(
+                app.configuration_handler.get_config_value(
+                    "consol_logging_enabled", False
+                )
+            )
+            consol_enabled.toggled.connect(app.set_consol_logging_enabled)
+            consol_logging_layout.addRow("Enabled", consol_enabled)
+            consol_level = QtWidgets.QComboBox()
+            consol_level.addItems(("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"))
+            consol_level.setCurrentText(
+                app.configuration_handler.get_config_value(
+                    "consol_logging_level", "DEBUG"
+                )
+            )
+            consol_level.currentTextChanged.connect(app.set_consol_logging_level)
+            consol_logging_layout.addRow("Minimum level", consol_level)
+            logging_layout.addWidget(consol_logging_group)
+
+            file_logging_group = QtWidgets.QGroupBox("File logging")
+            file_logging_layout = QtWidgets.QFormLayout(file_logging_group)
+            file_enabled = QtWidgets.QCheckBox()
+            file_enabled.setChecked(
+                app.configuration_handler.get_config_value(
+                    "file_logging_enabled", True
+                )
+            )
+            file_enabled.toggled.connect(app.set_file_logging_enabled)
+            file_logging_layout.addRow("Enabled", file_enabled)
+            file_level = QtWidgets.QComboBox()
+            file_level.addItems(("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"))
+            file_level.setCurrentText(
+                app.configuration_handler.get_config_value(
+                    "file_logging_level", "INFO"
+                )
+            )
+            file_level.currentTextChanged.connect(app.set_file_logging_level)
+            file_logging_layout.addRow("Minimum level", file_level)
+            logging_layout.addWidget(file_logging_group)
+
             status_logging_group = QtWidgets.QGroupBox("Status-bar logging")
             status_logging_layout = QtWidgets.QFormLayout(status_logging_group)
             enabled = QtWidgets.QCheckBox()

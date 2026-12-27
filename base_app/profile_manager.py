@@ -242,6 +242,10 @@ class ProfileApplicationAdapter:
     def __init__(self, app):
         self.app = app
 
+    @property
+    def log(self):
+        return self.app.log
+
     def get_setting_paths(self) -> Iterable[str]:
         return self.app.get_setting_paths()
 

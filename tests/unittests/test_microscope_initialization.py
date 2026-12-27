@@ -1,5 +1,6 @@
 import tempfile
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -10,11 +11,18 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from qtpy import QtCore, QtGui, QtWidgets
+from pyqtgraph.graphicsItems.GradientEditorItem import GradientEditorItem
 
 from ScopeFoundry import BaseApp, BaseMicroscopeApp, HardwareComponent, Measurement
 from ScopeFoundry import ini_io
 from ScopeFoundry.base_app.console_widget import shutdown_console_widget
-from ScopeFoundry.presentations import MdiPresentation, Presentation
+from ScopeFoundry.base_app.state_history import StateHistoryManager
+from ScopeFoundry.helper_funcs import ConfirmCloseEventEater
+from ScopeFoundry.presentations import (
+    DetachedPresentation,
+    MdiPresentation,
+    Presentation,
+)
 from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 
 
@@ -197,6 +205,138 @@ class MicroscopeInitializationTest(unittest.TestCase):
 
         on_close.assert_called_once_with()
 
+    def test_restart_saves_snapshot_and_quits_current_application(self):
+        app = self._build_app()
+
+        with (
+            patch.object(app.state_history, "save_snapshot") as save_snapshot,
+            patch.object(QtWidgets.QApplication, "quit") as quit,
+        ):
+            self.assertTrue(app.restart())
+
+        save_snapshot.assert_called_once_with("Application restarting")
+        quit.assert_called_once_with()
+
+    def test_restart_request_is_once_only(self):
+        app = self._build_app()
+
+        with (
+            patch.object(app.state_history, "save_snapshot"),
+            patch.object(QtWidgets.QApplication, "quit") as quit,
+        ):
+            self.assertTrue(app.restart())
+            self.assertFalse(app.restart())
+
+        quit.assert_called_once_with()
+
+    def test_restart_execve_uses_project_folder_and_module_name(self):
+        project_folder = Path(self.working_dir.name) / "project"
+        implementation_folder = project_folder / "implementation"
+        (project_folder / ".scopefoundry").mkdir(parents=True)
+        (project_folder / ".scopefoundry" / "tools.ini").write_text(
+            "[ScopeFoundry]\n",
+            encoding="utf-8",
+        )
+        implementation_folder.mkdir(parents=True)
+        app = self._build_app(working_dir=str(implementation_folder))
+        app.implementation_path = implementation_folder
+        app.implementation_file = implementation_folder / "demo_app.py"
+        app.configuration_handler.set_project_folder(project_folder)
+        app._restart_requested = True
+        qtapp = Mock()
+        qtapp.exec_.return_value = 0
+
+        with (
+            patch.object(app, "qtapp", qtapp),
+            patch.object(app, "close") as close,
+            patch(
+                "ScopeFoundry.base_app.base_microscope_app.os.chdir"
+            ) as chdir,
+            patch(
+                "ScopeFoundry.base_app.base_microscope_app.os.execve",
+                side_effect=OSError("replace failed"),
+            ) as execve,
+            patch.object(
+                sys,
+                "orig_argv",
+                [sys.executable, str(app.implementation_file)],
+                create=True,
+            ),
+        ):
+            exit_code = app.exec_()
+
+        close.assert_called_once_with()
+        chdir.assert_called_once_with(project_folder.resolve())
+        self.assertEqual(exit_code, 75)
+        argv = execve.call_args.args[1]
+        self.assertEqual(argv[:3], [sys.executable, "-m", "implementation.demo_app"])
+
+    def test_restart_action_is_not_registered_in_file_menu(self):
+        app = self._build_app()
+
+        self.assertNotIn("restart", app.menu_registry.actions)
+
+    def test_close_dialog_offers_cancel_shutdown_and_restart_labels(self):
+        self._build_app()
+        eater = ConfirmCloseEventEater(
+            func_on_close=Mock(),
+            func_on_restart=Mock(),
+        )
+        event = Mock()
+        event.type.return_value = QtCore.QEvent.Close
+        cancel_button = QtWidgets.QPushButton("Cancel")
+
+        def add_button(text, role):
+            return QtWidgets.QPushButton(text)
+
+        message_box = QtWidgets.QMessageBox
+        with (
+            patch.object(message_box, "exec_", return_value=0),
+            patch.object(message_box, "addButton", side_effect=add_button) as add,
+            patch.object(
+                message_box,
+                "clickedButton",
+                return_value=cancel_button,
+            ),
+        ):
+            eater.eventFilter(None, event)
+
+        self.assertEqual(
+            [call.args[0] for call in add.call_args_list],
+            ["Shut down", "Restart", "Cancel"],
+        )
+        event.ignore.assert_called_once_with()
+
+    def test_gradient_editor_rejection_without_selected_tick_is_safe(self):
+        self._build_app()
+        item = GradientEditorItem()
+
+        item.currentColorRejected()
+
+    def test_restart_marker_restores_latest_history_snapshot(self):
+        os.environ["SCOPEFOUNDRY_RESTART"] = "1"
+        self.addCleanup(os.environ.pop, "SCOPEFOUNDRY_RESTART", None)
+        snapshot = ("timestamp", Path(self.working_dir.name) / "snapshot")
+
+        with (
+            patch.object(
+                StateHistoryManager,
+                "entry_paths",
+                return_value=[snapshot],
+            ),
+            patch.object(
+                StateHistoryManager,
+                "restore_snapshot",
+            ) as restore_snapshot,
+        ):
+            app = self._build_app(no_ui=True)
+
+        restore_snapshot.assert_called_once_with(
+            snapshot[1].name,
+            restore_window_positions=False,
+        )
+        self.assertNotIn("SCOPEFOUNDRY_RESTART", os.environ)
+
     def test_fullscreen_window_is_constrained_to_available_screen(self):
         app = self._build_app()
         available = app._presentation.available_screen_geometry(app.ui)
@@ -269,7 +409,6 @@ class MicroscopeInitializationTest(unittest.TestCase):
         self.assertIn("show_settings", action_names)
         self.assertIn("propose_from_file", action_names)
         self.assertIn("console", action_names)
-        self.assertIn("log_viewer", action_names)
 
         file_actions = {
             action.objectName()
@@ -292,7 +431,6 @@ class MicroscopeInitializationTest(unittest.TestCase):
         )
         self.assertIn("propose_from_file", file_actions)
         self.assertIn("console", window_actions)
-        self.assertIn("log_viewer", window_actions)
         tools_actions = {
             action.objectName()
             for action in tools_menu.actions()
@@ -309,6 +447,199 @@ class MicroscopeInitializationTest(unittest.TestCase):
         self.assertIn("save_window_positions", legacy_actions)
         self.assertIn("load_window_positions", legacy_actions)
 
+        self.assertIn("toggle_view_mode", app.menu_registry.actions)
+        self.assertNotIn(
+            "toggle_view_mode",
+            {
+                action.objectName()
+                for action in app.menu_registry.menus["window"].actions()
+            },
+        )
+
+    def test_full_log_uses_existing_cross_platform_file_opener(self):
+        app = self._build_app()
+        handler = Mock()
+        handler.path = str(Path(self.working_dir.name) / "ScopeFoundry.log")
+        Path(handler.path).write_text("test log", encoding="utf-8")
+        app.log_file_handler = handler
+
+        with patch(
+            "ScopeFoundry.presentations.presentation_shell.open_file"
+        ) as open_file:
+            app._presentation.open_full_log()
+
+        handler.flush.assert_called_once_with()
+        open_file.assert_called_once_with(str(Path(handler.path).resolve()))
+
+    def test_full_log_warns_when_file_logging_is_disabled(self):
+        app = self._build_app()
+        app.log_file_handler = None
+
+        with self.assertLogs(app.log, level="WARNING") as captured:
+            app._presentation.open_full_log()
+
+        self.assertIn(
+            "Full log file is unavailable --> Enable File Logging",
+            "\n".join(captured.output),
+        )
+
+    def test_full_log_warns_when_file_does_not_exist(self):
+        app = self._build_app()
+        handler = Mock()
+        handler.path = str(Path(self.working_dir.name) / "missing.log")
+        app.log_file_handler = handler
+
+        with self.assertLogs(app.log, level="WARNING") as captured:
+            app._presentation.open_full_log()
+
+        self.assertIn(
+            "--> Enable File Logging",
+            "\n".join(captured.output),
+        )
+
+    def test_status_bar_buttons_link_view_actions_and_toggle_columns(self):
+        app = self._build_app()
+        statusbar = app._presentation.main_window.statusbar
+        container = statusbar._presentation_status_bar_buttons
+        ipynb_measurement = app.measurements.get("ipynb_analysis")
+        if ipynb_measurement is not None:
+            ipynb_button = getattr(ipynb_measurement, "button", None)
+            self.assertIsNotNone(ipynb_button)
+            self.assertEqual(ipynb_button.size().height(), 22)
+            self.assertEqual(ipynb_button.size().width(), 22)
+        self.assertFalse(app.console_subwin.isVisible())
+
+        app.log.warning("A complete status-bar message that should remain visible")
+        app.show_status_bar_msg("WARNING | Test status", timeout=0)
+        status_button = app._status_bar_message_label
+        self.assertIsInstance(
+            status_button,
+            QtWidgets.QPushButton,
+        )
+        self.assertEqual(status_button.text(), "WARNING | Test status")
+        self.assertIn('<span style="color:#B26A00;">WARNING</span>', status_button._rich_text)
+        self.assertEqual(
+            status_button.sizePolicy().horizontalPolicy(),
+            QtWidgets.QSizePolicy.Policy.Ignored,
+        )
+        self.assertIn("text-align: left", status_button.styleSheet())
+        self.assertEqual(
+            status_button.maximumWidth(),
+            app._presentation.status_bar_width(),
+        )
+        app._presentation.show_status_bar_history()
+        history_menu = app._presentation._status_bar_history_menu
+        self.assertIn(
+            "RESET",
+            [action.text() for action in history_menu.actions()],
+        )
+        self.assertIn(
+            "FULL LOG",
+            [action.text() for action in history_menu.actions()],
+        )
+        row_actions = [
+            action
+            for action in history_menu.actions()
+            if isinstance(action, QtWidgets.QWidgetAction)
+        ]
+        self.assertTrue(row_actions)
+        for action in row_actions:
+            label = action.defaultWidget().findChild(QtWidgets.QLabel)
+            self.assertTrue(label.wordWrap())
+            self.assertIn(
+                "A complete status-bar message that should remain visible",
+                label.text(),
+            )
+        history_menu.close()
+        self.assertIsInstance(container, QtWidgets.QWidget)
+        for name in (
+            "show_favorites",
+            "show_tree",
+            "toggle_view_mode",
+            "show_settings",
+            "reload_codes",
+        ):
+            button = container.findChild(
+                QtWidgets.QToolButton,
+                f"status_bar_{name}",
+            )
+            self.assertIsNotNone(button)
+            self.assertIs(button.defaultAction(), app.menu_registry.actions[name])
+
+        favorites_button = container.findChild(
+            QtWidgets.QToolButton,
+            "status_bar_show_favorites",
+        )
+        tree_button = container.findChild(
+            QtWidgets.QToolButton,
+            "status_bar_show_tree",
+        )
+        self.assertFalse(app.menu_registry.actions["show_favorites"].icon().isNull())
+        self.assertFalse(app.menu_registry.actions["show_tree"].icon().isNull())
+        toggle_button = container.findChild(
+            QtWidgets.QToolButton,
+            "status_bar_toggle_view_mode",
+        )
+        self.assertIsNotNone(toggle_button)
+        self.assertFalse(
+            app.menu_registry.actions["toggle_view_mode"].icon().isNull()
+        )
+        self.assertEqual(
+            toggle_button.toolButtonStyle(),
+            QtCore.Qt.ToolButtonStyle.ToolButtonIconOnly,
+        )
+
+        app._presentation.toggle_view_mode()
+        self.assertEqual(
+            app._presentation.main_window.mdiArea.viewMode(),
+            QtWidgets.QMdiArea.ViewMode.SubWindowView,
+        )
+        self.assertEqual(
+            app.menu_registry.actions["toggle_view_mode"].text(),
+            "Subwindow Mode",
+        )
+
+        favorites = app._presentation.named_widget("quickaccess_scrollArea")
+        tree = app._presentation.named_widget("lq_trees_widget")
+        favorites_visible = favorites.isVisible()
+        tree_visible = tree.isVisible()
+
+        app._presentation.toggle_favorites(not favorites_visible)
+        app._presentation.toggle_tree(not tree_visible)
+
+        self.assertEqual(favorites.isVisible(), not favorites_visible)
+        self.assertEqual(tree.isVisible(), not tree_visible)
+        self.assertEqual(
+            app.menu_registry.actions["show_favorites"].isChecked(),
+            not favorites_visible,
+        )
+        self.assertEqual(
+            app.menu_registry.actions["show_tree"].isChecked(),
+            not tree_visible,
+        )
+
+    def test_detached_status_bar_uses_detached_view_action(self):
+        app = self._build_app(presentation="detached")
+
+        self.assertIsInstance(app._presentation, DetachedPresentation)
+        self.assertFalse(app.console_subwin.isVisible())
+        container = app._presentation.main_window.statusbar._presentation_status_bar_buttons
+        button = container.findChild(
+            QtWidgets.QToolButton,
+            "status_bar_load_all_measurement_uis",
+        )
+        self.assertIsNotNone(button)
+        self.assertIs(
+            button.defaultAction(),
+            app.menu_registry.actions["load_all_measurement_uis"],
+        )
+        self.assertIsNone(
+            container.findChild(
+                QtWidgets.QToolButton,
+                "status_bar_tab_mode",
+            )
+        )
+
     def test_logging_preference_tab_exists_and_can_be_selected(self):
         app = self._build_app()
 
@@ -323,6 +654,33 @@ class MicroscopeInitializationTest(unittest.TestCase):
         self.assertEqual(app._app_preferences_list.currentRow(), logging_row)
         logging_tab = app._app_preferences_stack.widget(logging_row)
         self.assertIsInstance(logging_tab, QtWidgets.QWidget)
+        warning_labels = [
+            label.text()
+            for label in logging_tab.findChildren(QtWidgets.QLabel)
+        ]
+        self.assertIn("Logging might hamper performance.", warning_labels)
+
+    def test_consol_logging_preferences_update_live_handler(self):
+        app = self._build_app()
+        root_logger = logging.getLogger()
+
+        app.set_consol_logging_enabled(True)
+        handler = app._consol_handler
+        self.assertIsNotNone(handler)
+        self.assertIn(handler, root_logger.handlers)
+
+        app.set_consol_logging_level("ERROR")
+        self.assertEqual(app._consol_handler.level, logging.ERROR)
+        self.assertIn(app._consol_handler, root_logger.handlers)
+
+        app.set_consol_logging_enabled(False)
+        self.assertIsNone(app._consol_handler)
+        self.assertNotIn(handler, root_logger.handlers)
+
+        app.set_consol_logging_enabled(True)
+        reenabled = app._consol_handler
+        self.assertIsNotNone(reenabled)
+        self.assertIn(reenabled, root_logger.handlers)
 
     def test_detached_presentation_uses_top_level_windows(self):
         app = self._build_app(LifecycleApp, presentation="detached")
@@ -485,14 +843,28 @@ class MicroscopeInitializationTest(unittest.TestCase):
                         working_dir=working_dir,
                         confirm_close=True,
                         enable_console=False,
-                        enable_html_handler=False,
                     )
 
-                QtCore.QTimer.singleShot(100, app.ui.close)
-                with patch.object(
-                    QtWidgets.QMessageBox,
-                    "question",
-                    return_value=QtWidgets.QMessageBox.StandardButton.Yes,
+                QtCore.QTimer.singleShot(100, app._presentation.main_window.close)
+                buttons = {}
+
+                def add_button(text, role):
+                    button = QtWidgets.QPushButton(text)
+                    buttons[text] = button
+                    return button
+
+                with (
+                    patch.object(QtWidgets.QMessageBox, "exec_", return_value=0),
+                    patch.object(
+                        QtWidgets.QMessageBox,
+                        "addButton",
+                        side_effect=add_button,
+                    ),
+                    patch.object(
+                        QtWidgets.QMessageBox,
+                        "clickedButton",
+                        side_effect=lambda: buttons["Shut down"],
+                    ),
                 ):
                     sys.exit(app.exec_())
             """
@@ -703,7 +1075,6 @@ class MicroscopeInitializationTest(unittest.TestCase):
         self.assertFalse(hasattr(app, "ui"))
         self.assertFalse(hasattr(app, "mm_tree"))
         self.assertFalse(hasattr(app, "profile_ui"))
-        self.assertFalse(hasattr(app, "logging_widget"))
         self.assertFalse(hasattr(app.measurement, "ui"))
         self.assertEqual(app.measurement.subwin, None)
         self.assertEqual(

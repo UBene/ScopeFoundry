@@ -83,7 +83,7 @@ class MenuRegistry:
 
     def add_action(
         self,
-        menu_name: str,
+        menu_name: str | None,
         name: str,
         text: str,
         callback: Callable = None,
@@ -91,7 +91,6 @@ class MenuRegistry:
         checkable: bool = False,
         checked: bool = False,
     ) -> QtGui.QAction:
-        menu = self.ensure_menu(menu_name, self.menu_title(menu_name))
         action = self.actions.get(name)
         if action is None:
             action = QtGui.QAction(text, self.app._presentation.dialog_parent())
@@ -106,7 +105,9 @@ class MenuRegistry:
             if name not in self._action_callbacks:
                 action.triggered.connect(callback)
                 self._action_callbacks.add(name)
-        menu.addAction(action)
+        if menu_name is not None:
+            menu = self.ensure_menu(menu_name, self.menu_title(menu_name))
+            menu.addAction(action)
         return action
 
     def add_submenu_action(
