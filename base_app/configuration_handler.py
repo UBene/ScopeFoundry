@@ -14,6 +14,7 @@ MODERATE = "moderate"
 STRICT = "strict"
 SETTINGS_LOADING_REPORTING_OPTIONS = [NEVER, MODERATE, STRICT]
 FILE_LOADING_OPTIONS = ("skip_protected_settings", "settings_loading_reporting")
+STATUS_BAR_LOGGING_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
 
 class ConfigurationHandler(QtCore.QObject):
@@ -26,6 +27,10 @@ class ConfigurationHandler(QtCore.QObject):
 
     skip_protected_settings_changed = QtCore.Signal(bool)
     settings_loading_reporting_changed = QtCore.Signal(str)
+    status_bar_logging_enabled_changed = QtCore.Signal(bool)
+    status_bar_logging_level_changed = QtCore.Signal(str)
+    consol_logging_enabled_changed = QtCore.Signal(bool)
+    consol_logging_level_changed = QtCore.Signal(str)
 
     def __init__(self, app):
         super().__init__(app)
@@ -60,6 +65,12 @@ class ConfigurationHandler(QtCore.QObject):
         return {
             "skip_protected_settings": True,
             "settings_loading_reporting": MODERATE,
+            "consol_logging_enabled": False,
+            "consol_logging_level": "DEBUG",
+            "file_logging_enabled": True,
+            "file_logging_level": "INFO",
+            "status_bar_logging_enabled": True,
+            "status_bar_logging_level": "INFO",
             "startup_profile": "",
             "dynamic_components": [
                 {
@@ -170,6 +181,9 @@ class ConfigurationHandler(QtCore.QObject):
             config = {}
         config[name] = value
         self.save_config(config)
+        signal = getattr(self, f"{name}_changed", None)
+        if signal is not None:
+            signal.emit(value)
 
     def get_project_folder(self) -> Path:
         """Resolve the explicit Application Project Folder association."""
@@ -238,7 +252,7 @@ class ConfigurationHandler(QtCore.QObject):
             return
         if name == "skip_protected_settings" and not value:
             answer = QtWidgets.QMessageBox.question(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Enable protected setting writes?",
                 "Loading a settings file can overwrite protected settings. "
                 "This is discouraged. Enable this option?",
@@ -254,7 +268,7 @@ class ConfigurationHandler(QtCore.QObject):
         except (OSError, ValueError) as error:
             self.app.log.error("Could not save microscope configuration: %s", error)
             QtWidgets.QMessageBox.warning(
-                self.app.ui, "Could not save microscope configuration", str(error)
+                self.app._presentation.dialog_parent(), "Could not save microscope configuration", str(error)
             )
             getattr(self, f"{name}_changed").emit(getattr(self, name))
 

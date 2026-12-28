@@ -186,7 +186,7 @@ class RecommendationsUI:
             else str(self.app.implementation_path)
         )
         selected = QtWidgets.QFileDialog.getExistingDirectory(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Select Project Folder",
             start,
         )
@@ -197,7 +197,7 @@ class RecommendationsUI:
         marker = project_folder / ".scopefoundry" / "tools.ini"
         if not marker.is_file():
             answer = QtWidgets.QMessageBox.question(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Invalid Project Folder",
                 "This folder is not a ScopeFoundry Project Folder:\n"
                 f"{project_folder}\n\n"
@@ -219,7 +219,7 @@ class RecommendationsUI:
             self.application.set_project_folder(project_folder)
         except (OSError, ValueError) as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not associate Project Folder",
                 str(error),
             )
@@ -261,7 +261,19 @@ class RecommendationsUI:
         return widget
 
     def severity_color(self, severity: str) -> str:
-        background = self.app.ui.palette().color(QtGui.QPalette.ColorRole.Window)
+        presentation = getattr(self.app, "_presentation", None)
+        if presentation is not None:
+            parent = presentation.dialog_parent()
+        else:
+            parent = getattr(self.app, "ui", None)
+        if parent is None:
+            qtapp = QtWidgets.QApplication.instance()
+            parent = qtapp.activeWindow() if qtapp is not None else None
+        background = (
+            parent.palette().color(QtGui.QPalette.ColorRole.Window)
+            if parent is not None
+            else QtGui.QPalette().color(QtGui.QPalette.ColorRole.Window)
+        )
         dark = background.lightness() < 128
         colors = {
             "blue": ("#0057B8", "#70BFFF"),
@@ -388,7 +400,7 @@ class RecommendationsUI:
             return
         if action.id == "create-project-marker":
             selected = QtWidgets.QFileDialog.getExistingDirectory(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Create Project Folder marker in",
                 str(self.app.implementation_path),
             )
@@ -397,7 +409,7 @@ class RecommendationsUI:
             parameters["project_folder"] = selected
         if action.id == "install-git-guidance":
             QtWidgets.QMessageBox.information(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Install Git",
                 "Git is optional for normal Project Folder updates, but required "
                 "for GitHub publishing and Component subtree workflows.\n\n"
@@ -423,14 +435,14 @@ class RecommendationsUI:
                 else:
                     detail = f"Launcher created at:\n{launcher}"
                 QtWidgets.QMessageBox.information(
-                    self.app.ui,
+                    self.app._presentation.dialog_parent(),
                     "Application launcher created",
                     detail,
                 )
         if action.id == "create-desktop-shortcut" and result.changed:
             shortcut = _windows_desktop_shortcut_path(self.engine.context)
             QtWidgets.QMessageBox.information(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Desktop shortcut created",
                 f"Desktop shortcut created at:\n{shortcut}",
             )

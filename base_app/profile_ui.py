@@ -142,53 +142,6 @@ class _ProfileTreeHeader(QtWidgets.QHeaderView):
         self._load_file_button.setVisible(file_button_width > 0)
 
 
-class _FavoriteBackgroundOverlay(QtWidgets.QWidget):
-    """Paints a soft rounded background behind the favorite profile actions.
-
-    QMenuBar cannot style single actions, so this click-through overlay tracks
-    the action geometries of the menu bar and tints them.
-    """
-
-    def __init__(self, menu_bar, actions_getter):
-        super().__init__(menu_bar)
-        self._menu_bar = menu_bar
-        self._actions_getter = actions_getter
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_NoSystemBackground)
-        menu_bar.installEventFilter(self)
-        self.setGeometry(menu_bar.rect())
-        self.show()
-        self.raise_()
-
-    def eventFilter(self, watched, event):
-        if event.type() in (
-            QtCore.QEvent.Type.Resize,
-            QtCore.QEvent.Type.LayoutRequest,
-            QtCore.QEvent.Type.ActionAdded,
-            QtCore.QEvent.Type.ActionRemoved,
-            QtCore.QEvent.Type.ActionChanged,
-            QtCore.QEvent.Type.Show,
-        ):
-            self.setGeometry(self._menu_bar.rect())
-            self.raise_()
-            self.update()
-        return super().eventFilter(watched, event)
-
-    def paintEvent(self, event):
-        background = self._menu_bar.palette().color(QtGui.QPalette.ColorRole.Window)
-        color = QtGui.QColor("#4A90D9" if background.lightness() > 127 else "#70BFFF")
-        color.setAlpha(15)
-        painter = QtGui.QPainter(self)
-        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        painter.setPen(QtCore.Qt.PenStyle.NoPen)
-        painter.setBrush(color)
-        for action in self._actions_getter():
-            rect = self._menu_bar.actionGeometry(action).adjusted(2, 3, -2, -3)
-            if rect.isValid():
-                painter.drawRoundedRect(rect, 5, 5)
-        painter.end()
-
-
 class ProfileUI:
     def __init__(self, app, profile_manager=None, history_ui=None):
         self.app = app
@@ -270,7 +223,7 @@ class ProfileUI:
         elif plan.legacy_ini_files:
             names = [path.name for path in plan.legacy_ini_files]
             selected_name, accepted = QtWidgets.QInputDialog.getItem(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Choose startup settings",
                 "Choose an INI file for the startup profile:",
                 names,
@@ -286,7 +239,7 @@ class ProfileUI:
             return
 
         answer = QtWidgets.QMessageBox.question(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Create startup profile?",
             f"Create the 'start_up' profile from '{ini_file.name}'?",
             QtWidgets.QMessageBox.StandardButton.Yes
@@ -302,7 +255,7 @@ class ProfileUI:
             ini_settings = self.profile_manager.read_legacy_settings(ini_file)
         except Exception as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not read startup settings",
                 f"Could not read '{ini_file.name}': {error}\n"
                 "An empty startup profile will be created.",
@@ -323,13 +276,14 @@ class ProfileUI:
         self._set_startup_profile("start_up")
         self.load_profile("start_up")
 
-    def setup_menu(self, menu_bar: QtWidgets.QMenuBar) -> None:
-        self._menu_bar = menu_bar
-        self.profile_menu = menu_bar.addMenu("Profiles")
+    def setup_menu(self, menu_registry) -> None:
+        self.menu_registry = menu_registry
+        self._menu_bar = menu_registry.ensure_menu_bar()
+        self.profile_menu = menu_registry.ensure_menu("profiles", "Profiles")
         background = self.profile_menu.palette().color(QtGui.QPalette.ColorRole.Window)
         blue = "#0057B8" if background.lightness() > 127 else "#70BFFF"
         self.profile_menu.setStyleSheet(f"QMenu::item:checked {{ color: {blue}; }}")
-        self.history.setup_menu(menu_bar)
+        self.history.setup_menu(menu_registry)
         self.refresh_menu()
 
     def refresh_menu(self) -> None:
@@ -363,37 +317,14 @@ class ProfileUI:
         self._refresh_favorite_buttons()
 
     def _refresh_favorite_buttons(self) -> None:
-        menu_bar = getattr(self, "_menu_bar", None)
-        if menu_bar is None:
-            return
-        for action in getattr(self, "_favorite_actions", []):
-            menu_bar.removeAction(action)
-            action.deleteLater()
-        self._favorite_actions = []
-
-        redo_action = self.history.redo_action
-        if redo_action is None:
-            return
-        actions = menu_bar.actions()
-        redo_index = actions.index(redo_action)
-        before = actions[redo_index + 1] if redo_index + 1 < len(actions) else None
-
-        for profile_name in self._profile_names():
-            if not self._read_profile_metadata(profile_name)["favorite"]:
-                continue
-            action = QtGui.QAction(profile_name, menu_bar)
-            action.setToolTip(f"Load profile '{profile_name}'")
-            action.triggered.connect(
-                lambda _checked=False, name=profile_name: self.load_profile(name)
-            )
-            menu_bar.insertAction(before, action)
-            self._favorite_actions.append(action)
-        overlay = getattr(self, "_favorite_overlay", None)
-        if overlay is None:
-            overlay = self._favorite_overlay = _FavoriteBackgroundOverlay(
-                menu_bar, lambda: self._favorite_actions
-            )
-        overlay.update()
+        favorite_names = [
+            profile_name
+            for profile_name in self._profile_names()
+            if self._read_profile_metadata(profile_name)["favorite"]
+        ]
+        favorites_widget = getattr(self.app, "favorites_widget", None)
+        if favorites_widget is not None:
+            favorites_widget.refresh_profile_favorites(favorite_names)
 
     def _profile_names(self) -> List[str]:
         return self.profile_manager.profile_names()
@@ -473,7 +404,7 @@ class ProfileUI:
             source_values = self.app.read_settings_file(source_path)
         except Exception as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not read settings file",
                 f"Could not read '{source_path.name}': {error}",
             )
@@ -498,7 +429,7 @@ class ProfileUI:
 
         if not setting_values:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "No compatible settings found",
                 "The selected file does not contain any writable settings for "
                 "this app.",
@@ -535,7 +466,7 @@ class ProfileUI:
             paths = "\n".join(invalid_paths[:10])
             more = "\n..." if len(invalid_paths) > 10 else ""
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Some settings were skipped",
                 "These settings could not be converted and were not included:\n"
                 f"{paths}{more}",
@@ -555,7 +486,7 @@ class ProfileUI:
         profile_names = self._profile_names()
         if not profile_names:
             QtWidgets.QMessageBox.information(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "No profiles available",
                 "Create a profile before saving a setting to it.",
             )
@@ -567,7 +498,7 @@ class ProfileUI:
             else 0
         )
         profile_name, accepted = QtWidgets.QInputDialog.getItem(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Save setting to profile",
             f"Save the current value of '{path}' to:",
             profile_names,
@@ -586,7 +517,7 @@ class ProfileUI:
             )
         except Exception as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not save setting",
                 f"Could not save '{path}' to profile '{profile_name}': {error}",
             )
@@ -604,7 +535,7 @@ class ProfileUI:
                     profiles_with_setting.append(profile_name)
         except Exception as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not read profiles",
                 f"Could not check saved profile settings: {error}",
             )
@@ -612,7 +543,7 @@ class ProfileUI:
 
         if not profiles_with_setting:
             QtWidgets.QMessageBox.information(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "No saved value",
                 f"'{path}' is not saved in any profile.",
             )
@@ -624,7 +555,7 @@ class ProfileUI:
             else 0
         )
         profile_name, accepted = QtWidgets.QInputDialog.getItem(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Remove saved value from profile",
             f"Choose a profile to remove '{path}' from:",
             profiles_with_setting,
@@ -635,7 +566,7 @@ class ProfileUI:
             return
 
         answer = QtWidgets.QMessageBox.question(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Remove saved value?",
             f"Remove '{path}' from profile '{profile_name}'? The current value"
             " in the app will not change.",
@@ -651,7 +582,7 @@ class ProfileUI:
             self.profile_manager.remove_setting(profile_name, path)
         except Exception as error:
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not remove saved value",
                 f"Could not remove '{path}' from profile '{profile_name}': {error}",
             )
@@ -661,7 +592,7 @@ class ProfileUI:
         if not name:
             return
         answer = QtWidgets.QMessageBox.question(
-            self.app.ui,
+            self.app._presentation.dialog_parent(),
             "Delete profile?",
             f"Delete profile '{name}' and its saved settings and window layout?",
             QtWidgets.QMessageBox.StandardButton.Yes
@@ -674,11 +605,11 @@ class ProfileUI:
         self.refresh_menu()
 
     def _selected_measurement_name(self) -> str:
-        if self.app.mdi:
-            active_subwin = self.app.ui.mdiArea.activeSubWindow()
-            for name, measurement in self.app.measurements.items():
-                if getattr(measurement, "subwin", None) is active_subwin:
-                    return name
+        presentation = getattr(self.app, "_presentation", None)
+        if presentation is not None:
+            panel_id = presentation.get_active_panel_id()
+            if panel_id and panel_id.startswith("mm/"):
+                return panel_id.split("/", 1)[-1]
         else:
             for name, measurement in self.app.measurements.items():
                 ui = getattr(measurement, "ui", None)
@@ -1128,7 +1059,7 @@ self.settings.New(..., protected=<False/True>, set_before_connection=<None/False
         selector_row.addWidget(profile_selector, 1)
         selector_row.addWidget(apply_button)
         form.addRow("Existing profile:", selector_row)
-        favorite_checkbox = QtWidgets.QCheckBox("Show as button in the menu bar")
+        favorite_checkbox = QtWidgets.QCheckBox("Show in the Favorites widget")
         form.addRow("Favorite:", favorite_checkbox)
         startup_profile_selector = QtWidgets.QComboBox()
         layout.addLayout(form)
@@ -1689,14 +1620,14 @@ self.settings.New(..., protected=<False/True>, set_before_connection=<None/False
             error = result.error
             if isinstance(error, FileNotFoundError) or "settings file" in str(error):
                 QtWidgets.QMessageBox.warning(
-                    self.app.ui,
+                    self.app._presentation.dialog_parent(),
                     "Profile settings not found",
                     f"Could not find the settings file for profile '{name}':\n"
                     f"{self.profiles_dir / name / 'settings.ini'}",
                 )
                 return
             QtWidgets.QMessageBox.warning(
-                self.app.ui,
+                self.app._presentation.dialog_parent(),
                 "Could not load profile",
                 f"Could not load profile '{name}'.\n\n{error}",
             )

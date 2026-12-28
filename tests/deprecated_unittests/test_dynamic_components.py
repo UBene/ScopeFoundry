@@ -91,7 +91,7 @@ class DynamicComponentsTest(unittest.TestCase):
         self.assertEqual(errors, [])
         return {source.class_name: source for source in candidates}
 
-    def make_app(self, mdi=True, profile_callback=None):
+    def make_app(self, presentation="mdi", profile_callback=None):
         implementation_patches = (
             patch("ScopeFoundry.hardware.get_child_path", return_value=self.directory),
             patch(
@@ -112,9 +112,8 @@ class DynamicComponentsTest(unittest.TestCase):
 
         class App(BaseMicroscopeApp):
             name = "dynamic-test"
-            enable_ipynb_analysis = False
 
-        App.mdi = mdi
+        App.presentation = presentation
         app = App([])
         self.addCleanup(close_app_widgets, app)
         return app
@@ -828,46 +827,6 @@ class DynamicComponentsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             load_component_class(bad)
 
-    def test_picker_runtime_add_remove_and_shortcuts(self):
-        app = self.make_app()
-        with patch.object(ComponentPicker, "exec_") as execute:
-            app.add_component_button.click()
-            execute.assert_called_once()
-        picker = ComponentPicker(app.dynamic_components)
-        self.addCleanup(picker.deleteLater)
-        picker.root.setText(str(self.project))
-        picker.refresh()
-        for row in range(picker.list.topLevelItemCount()):
-            item = picker.list.topLevelItem(row)
-            if item.data(0, QtCore.Qt.ItemDataRole.UserRole).class_name == "Device":
-                picker.list.setCurrentItem(item)
-                break
-        else:
-            self.fail("Device missing from picker")
-        self.assertEqual(
-            [item.text(i) for i in range(5)],
-            [
-                "dynamic_device",
-                f"{self.package_name}.components",
-                "Hardware",
-                "Device",
-                str(self.project.resolve() / "components.py"),
-            ],
-        )
-        picker.add_selected()
-        hw = app.hardware["dynamic_device"]
-        self.assertIn("key", hw.operations._shortcuts)
-        self.assertTrue(
-            any(
-                app.hw_tree.topLevelItem(i).text(0) == hw.name
-                for i in range(app.hw_tree.topLevelItemCount())
-            )
-        )
-        with self.assertRaisesRegex(ValueError, "already"):
-            app.dynamic_components.add(self.sources()["Device"])
-        app.remove_hardware(hw.name)
-        self.assertEqual(hw.operations._shortcuts, {})
-        self.assertEqual(app.dynamic_components.order, [])
 
     def test_picker_remove_tab_edits_saved_components(self):
         source = self.sources()["Device"]
@@ -1167,12 +1126,12 @@ class DynamicComponentsTest(unittest.TestCase):
 
     def test_measurement_registration_mdi_and_non_mdi(self):
         source = self.sources()["Acquisition"]
-        for mdi in (True, False):
-            with self.subTest(mdi=mdi):
-                app = self.make_app(mdi=mdi)
+        for presentation in ("mdi", "detached"):
+            with self.subTest(presentation=presentation):
+                app = self.make_app(presentation=presentation)
                 measure = app.dynamic_components.add(source)
                 self.assertIs(app.measurements[measure.name], measure)
-                if mdi:
+                if presentation == "mdi":
                     self.assertIsNotNone(measure.subwin)
                     self.assertIn(measure.name, app._loaded_measure_uis)
                 else:

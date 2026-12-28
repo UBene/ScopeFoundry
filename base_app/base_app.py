@@ -7,6 +7,7 @@ UI enhancements by Ed Barnard, Alan Buckley
 
 import asyncio
 import enum
+import os
 from functools import partial
 import logging
 import sys
@@ -18,7 +19,10 @@ from warnings import warn
 from qtpy import QtCore, QtWidgets, QtGui
 
 from ScopeFoundry import ini_io
-from ScopeFoundry.base_app.console_widget import new_console_widget
+from ScopeFoundry.base_app.console_widget import (
+    new_console_widget,
+    shutdown_console_widget,
+)
 from ScopeFoundry.base_app.logging_handlers import HtmlHandler
 from ScopeFoundry.base_app.logging_widget import LoggingWidget
 from ScopeFoundry.dynamical_widgets.tree_widget import SubtreeManager
@@ -90,12 +94,18 @@ class EventFilter(QtCore.QObject):
         self.app_settings = settings
 
 
+RESTART_EXIT_CODE = 75
+
+
 class BaseApp(QtCore.QObject):
 
     name = "ScopeFoundry"
 
     def __init__(self, argv: List[str] = [], **kwargs: Any) -> None:
         super().__init__()
+        self._close_prepared = False
+        self._cleanup_started = False
+        self._restart_requested = False
 
         self.icons_path = Path(__file__).parent / "icons"
         headless = kwargs.get("headless", False)
@@ -124,7 +134,6 @@ class BaseApp(QtCore.QObject):
         self._widgets_managers_ = []
         self._setting_paths: SETTINGS_PATH_TYPE = {}
         self.favorites_widget = new_favorites_widget(self)
-        self.favorites_widget.main_widget.setMaximumWidth(300)
         self.operations = Operations(path="app")
 
         self.event_filter = EventFilter(self.qtapp)
@@ -205,9 +214,22 @@ class BaseApp(QtCore.QObject):
 
     def close(self) -> None:
         """Cleanly detach application handlers and close owned top-level widgets."""
-        on_close = getattr(self, "on_close", None)
-        if callable(on_close):
-            on_close()
+        try:
+            self._prepare_for_close()
+        finally:
+            self._cleanup_resources()
+
+    def _cleanup_resources(self) -> None:
+        if self._cleanup_started:
+            return
+        self._cleanup_started = True
+
+        console_widget = getattr(self, "console_widget", None)
+        if console_widget is not None:
+            try:
+                shutdown_console_widget(console_widget)
+            except Exception:
+                self.log.exception("Could not shut down the console cleanly")
 
         root_logger = logging.getLogger()
         handlers = (
@@ -220,6 +242,8 @@ class BaseApp(QtCore.QObject):
         ):
             root_logger.removeHandler(handler)
             handler.close()
+        self._html_handler = None
+        self._html_log_handler = None
 
         for widget_name in ("console_widget", "logging_widget", "ui"):
             widget = getattr(self, widget_name, None)
@@ -227,13 +251,65 @@ class BaseApp(QtCore.QObject):
                 close_event_eater = getattr(widget, "closeEventEater", None)
                 if close_event_eater is not None:
                     widget.removeEventFilter(close_event_eater)
+                    del widget.closeEventEater
                 widget.close()
                 widget.deleteLater()
         self.qtapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         self.qtapp.processEvents()
 
+    def _prepare_for_close(self) -> None:
+        if self._close_prepared:
+            return
+        self._close_prepared = True
+        on_close = getattr(self, "on_close", None)
+        if callable(on_close):
+            on_close()
+
     def exec_(self) -> int:
-        return self.qtapp.exec_()
+        try:
+            exit_code = self.qtapp.exec_()
+        finally:
+            self.close()
+
+        if getattr(self, "_restart_requested", False):
+            env = os.environ.copy()
+            env["SCOPEFOUNDRY_RESTART"] = "1"
+            project_folder = getattr(self, "working_dir", None)
+            if project_folder is not None:
+                os.chdir(project_folder)
+            original_argv = getattr(sys, "orig_argv", None)
+            if original_argv:
+                argv = [sys.executable, *list(original_argv)[1:]]
+            else:
+                implementation_file = getattr(
+                    self,
+                    "implementation_file",
+                    Path(sys.argv[0]),
+                )
+                argv = [sys.executable, str(implementation_file)]
+                argv.extend(sys.argv[1:])
+            try:
+                os.execve(sys.executable, argv, env)
+            except OSError as error:
+                self.log.error(f"Could not replace the Application process: {error}")
+            return RESTART_EXIT_CODE
+
+        return exit_code
+
+    def restart(self) -> bool:
+        """Request a clean Application restart after the event loop and resources close."""
+        if getattr(self, "_restart_requested", False):
+            return False
+
+        state_history = getattr(self, "state_history", None)
+        if state_history is not None:
+            try:
+                state_history.save_snapshot("Application restarting")
+            except Exception:
+                self.log.exception("Could not save the Application state before restart")
+        self._restart_requested = True
+        QtWidgets.QApplication.quit()
+        return True
 
     def setup(self) -> None:
         pass

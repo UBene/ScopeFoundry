@@ -7,6 +7,7 @@ from ScopeFoundry.measurement import Measurement
 from pathlib import Path
 from shutil import copyfile
 from typing import Dict
+from qtpy import QtCore
 
 
 class IpynbAnalysisMeasurement(Measurement):
@@ -39,12 +40,17 @@ class IpynbAnalysisMeasurement(Measurement):
                 "with .get_py_snippets() method of the Measurement properly implemented."
             )
 
-        if not getattr(self.app, "no_ui", False):
-            self.button_layout = self.app._app_widget_buttons_layout
-            operation = self.operations.get("analyze with ipynb")
-            self.button = operation.new_button()
-            self.button.setText(" analyze")
-            self.button_layout.insertWidget(1, self.button)
+        if hasattr(self.app, "_presentation"):
+            self.button = self.operations.new_button("analyze with ipynb")
+            self.button.setText("")
+            self.button.setFixedSize(22, 22)
+            self.button.setFlat(True)
+            self.button.setIconSize(QtCore.QSize(18, 18))
+            self.app._presentation.add_status_bar_control(self.button)
+        if hasattr(self.app, "status_actions") and hasattr(self.app, "save_dir"):
+            self.app.status_actions["Select a valid save_dir"] = (
+                self.app.save_dir.file_browser
+            )
 
     def _init_py_analysis_directory(self):
         self.py_analysis_scripts_path = self.app_scripts_path
@@ -76,22 +82,30 @@ class IpynbAnalysisMeasurement(Measurement):
         scripts.extend(self.app_scripts_path.glob("*.py"))
         return folder, self.get_snippets(), scripts
 
-    @staticmethod
-    def _generate(folder, snippets, scripts, open_notebook):
-        loaders_fname, dset_names = generate_loaders_py(folder)
-        ipynb_path = update_ipynb(folder, snippets=snippets, descriptive_snippets=())
-        print("")
-        print("generated", loaders_fname, f"with {len(dset_names)} loader(s)")
-        print("")
-        print("check", ipynb_path)
-        print("")
-        if open_notebook and ipynb_path.exists():
-            open_file(ipynb_path)
-        for source in scripts:
-            target_path = folder / source.name
-            if not target_path.exists():
-                copyfile(source, target_path)
-        return ipynb_path
+    def _generate(self, folder, snippets, scripts, open_notebook):
+        try:
+            loaders_fname, dset_names = generate_loaders_py(folder)
+            ipynb_path = update_ipynb(
+                folder, snippets=snippets, descriptive_snippets=()
+            )
+            print("")
+            print("generated", loaders_fname, f"with {len(dset_names)} loader(s)")
+            print("")
+            print("check", ipynb_path)
+            print("")
+            if open_notebook and ipynb_path.exists():
+                open_file(ipynb_path)
+            for source in scripts:
+                target_path = folder / source.name
+                if not target_path.exists():
+                    copyfile(source, target_path)
+            return ipynb_path
+        except FileNotFoundError as error:
+            self.log.error(
+                "Folder %s not found --> Select a valid save_dir",
+                error.filename,
+            )
+            return None
 
     def analyze(self, folder=None) -> Path:
         if self.is_measuring():
@@ -110,5 +124,6 @@ class IpynbAnalysisMeasurement(Measurement):
             open_file(self._run_ipynb_path)
 
     def teardown(self):
-        self.button_layout.removeWidget(self.button)
-        self.button.deleteLater()
+        if hasattr(self, "button"):
+            self.button.deleteLater()
+            del self.button

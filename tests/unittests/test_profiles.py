@@ -248,19 +248,16 @@ class ProfileTest(unittest.TestCase):
             )
             editor.close()
 
-    def test_favorite_profile_gets_menu_bar_button(self):
+    def test_favorite_profile_gets_favorites_widget_button(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             manager = self.app.profile_ui
             manager.profiles_dir = Path(temp_dir)
             manager.save_profile("fav", setting_paths=[])
             manager.save_profile("plain", setting_paths=[])
             manager.refresh_menu()
-            bar = self.app.ui.menubar
 
-            def texts():
-                return [a.text() for a in manager._favorite_actions]
-
-            self.assertEqual(texts(), [])
+            favorites = self.app.favorites_widget
+            self.assertEqual(favorites.profile_names, [])
 
             manager.edit_profiles_dialog()
             editor = manager._profile_editor
@@ -271,7 +268,7 @@ class ProfileTest(unittest.TestCase):
             favorite = next(
                 b
                 for b in editor.findChildren(QtWidgets.QCheckBox)
-                if b.text() == "Show as button in the menu bar"
+                if b.text() == "Show in the Favorites widget"
             )
             favorite.setChecked(True)
             next(
@@ -280,23 +277,15 @@ class ProfileTest(unittest.TestCase):
                 if b.text() == "Save"
             ).click()
 
-            self.assertEqual(texts(), ["fav"])
-            actions = bar.actions()
-            fav_action = manager._favorite_actions[0]
-            self.assertEqual(
-                actions.index(fav_action),
-                actions.index(manager.history.redo_action) + 1,
-            )
+            self.assertEqual(favorites.profile_names, ["fav"])
+            profile_widget = favorites._widgets["profile:fav"]
+            profile_button = profile_widget.findChild(QtWidgets.QPushButton)
+            self.assertEqual(profile_button.text(), "fav")
             QtWidgets.QApplication.processEvents()
-            geometry = bar.actionGeometry(fav_action)
-            self.assertGreater(geometry.width(), 0)
-            self.assertGreaterEqual(
-                geometry.left(), bar.actionGeometry(manager.history.redo_action).right()
-            )
             self.hws["choices"] = 1
             manager.save_profile("fav", setting_paths=["hw/hardware1/choices"])
             self.hws["choices"] = 3
-            fav_action.trigger()
+            profile_button.click()
             self.assertEqual(self.hws["choices"], 1)
             editor.close()
 
@@ -350,15 +339,45 @@ class ProfileTest(unittest.TestCase):
         self.assertTrue(history.undo_action.isEnabled())
         return initial_value
 
-    def test_undo_and_forward_operations_register_shortcuts(self):
+    def test_undo_and_redo_operations_register_shortcuts(self):
         self.assertEqual(self.app.operations.get("Undo").keyboard_shortcut, "Ctrl+U")
-        self.assertEqual(self.app.operations.get("Forward").keyboard_shortcut, "Ctrl+Y")
+        self.assertEqual(self.app.operations.get("Redo").keyboard_shortcut, "Ctrl+Y")
         initial_value = self._make_undoable_change()
 
         self.app.operations["Undo"]()
         self.assertEqual(self.app.settings["sample"], initial_value)
-        self.app.operations["Forward"]()
+        self.app.operations["Redo"]()
         self.assertEqual(self.app.settings["sample"], "changed")
+
+    def test_history_menu_actions_do_not_duplicate_global_shortcuts(self):
+        self._make_undoable_change()
+        self.assertNotIn("Undo", self.app.operations._shortcuts)
+        self.assertNotIn("Redo", self.app.operations._shortcuts)
+
+    def test_click_undo_at_startup_rebuilds_history_menu_safely(self):
+        history = self.app.profile_ui.history
+        history.save_snapshot("startup")
+        history.undo_action.trigger()
+        self.app.qtapp.processEvents()
+        history.refresh_menu()
+        self.app.qtapp.processEvents()
+        self.assertIsNotNone(history.history_menu)
+
+    def test_repeated_undo_click_and_redo_rebuild_safely(self):
+        history = self.app.profile_ui.history
+        history.save_snapshot("baseline")
+        self.app.settings["sample"] = "first"
+        history.save_snapshot("first")
+        self.app.settings["sample"] = "second"
+        history.save_snapshot("second")
+
+        for _ in range(20):
+            history.undo_action.trigger()
+            self.app.qtapp.processEvents()
+            history.redo_action.trigger()
+            self.app.qtapp.processEvents()
+
+        self.assertIn(history.undo_action, history.history_menu.actions())
 
     def test_focused_text_widget_keeps_ctrl_z(self):
         self._make_undoable_change()

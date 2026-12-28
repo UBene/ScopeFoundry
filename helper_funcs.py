@@ -124,12 +124,18 @@ def confirm_on_close(
     title="Close ScopeFoundry?",
     message="Do you wish to shut down ScopeFoundry?",
     func_on_close=None,
+    func_on_restart=None,
 ):
     """
     Calls the :class:`ConfirmCloseEventEater` class which asks for user
     confirmation in a pop-up dialog upon closing the ScopeFoundry app.
     """
-    widget.closeEventEater = ConfirmCloseEventEater(title, message, func_on_close)
+    widget.closeEventEater = ConfirmCloseEventEater(
+        title,
+        message,
+        func_on_close,
+        func_on_restart,
+    )
     widget.installEventFilter(widget.closeEventEater)
 
 
@@ -144,11 +150,13 @@ class ConfirmCloseEventEater(QtCore.QObject):
         title="Close ScopeFoundry?",
         message="Do you wish to shut down ScopeFoundry?",
         func_on_close=None,
+        func_on_restart=None,
     ):
         QtCore.QObject.__init__(self)
         self.title = title
         self.message = message
         self.func_on_close = func_on_close
+        self.func_on_restart = func_on_restart
 
     def eventFilter(self, obj, event):
         """
@@ -157,21 +165,56 @@ class ConfirmCloseEventEater(QtCore.QObject):
         if event.type() == QtCore.QEvent.Close:
             # eat close event
             logging.debug("close")
-            reply = QtWidgets.QMessageBox.question(
-                None,
-                self.title,
-                self.message,
-                QtWidgets.QMessageBox.Yes,
-                QtWidgets.QMessageBox.No,
-            )
-            if reply == QtWidgets.QMessageBox.Yes:
-                logging.debug("closing")
-                if self.func_on_close:
-                    self.func_on_close()
-                QtWidgets.QApplication.quit()
-                event.accept()
+            if self.func_on_restart is not None:
+                dialog = QtWidgets.QMessageBox(None)
+                dialog.setIcon(QtWidgets.QMessageBox.Question)
+                dialog.setWindowTitle(self.title)
+                dialog.setText(self.message)
+                shutdown_button = dialog.addButton(
+                    "Shut down",
+                    QtWidgets.QMessageBox.AcceptRole,
+                )
+                restart_button = dialog.addButton(
+                    "Restart",
+                    QtWidgets.QMessageBox.AcceptRole,
+                )
+                cancel_button = dialog.addButton(
+                    "Cancel",
+                    QtWidgets.QMessageBox.RejectRole,
+                )
+                dialog.setDefaultButton(cancel_button)
+                dialog.exec_()
+                clicked_button = dialog.clickedButton()
+                if clicked_button == restart_button:
+                    if self.func_on_restart:
+                        self.func_on_restart()
+                    event.ignore()
+                elif clicked_button == shutdown_button:
+                    logging.debug("closing")
+                    if self.func_on_close:
+                        self.func_on_close()
+                    QtWidgets.QApplication.quit()
+                    event.accept()
+                else:
+                    event.ignore()
+                return True
             else:
-                event.ignore()
+                buttons = QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No
+                reply = QtWidgets.QMessageBox.question(
+                    None,
+                    self.title,
+                    self.message,
+                    buttons,
+                    QtWidgets.QMessageBox.No,
+                )
+                if reply == QtWidgets.QMessageBox.Yes:
+                    logging.debug("closing")
+                    if self.func_on_close:
+                        self.func_on_close()
+                    QtWidgets.QApplication.quit()
+                    event.accept()
+                else:
+                    event.ignore()
             return True
         else:
             # standard event processing
@@ -502,6 +545,7 @@ def get_links(fname, launch_browser):
             for name, url in json.load(file).items()
         ]
 
+
 def get_child_file(parent_class) -> Path:
     """file where a subclass is stored"""
     module = sys.modules[parent_class.__class__.__module__]
@@ -509,6 +553,7 @@ def get_child_file(parent_class) -> Path:
         return Path(sys.argv[0])
     elif hasattr(module, "__file__"):
         return Path(module.__file__)
+
 
 def get_child_path(parent_class) -> Path:
     """folder where a subclass is stored"""

@@ -3,10 +3,10 @@ from typing import Protocol, List, Union
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ScopeFoundry.helper_funcs import filter_with_patterns, matches_search_terms
-from ScopeFoundry.logged_quantity import ArrayLQ, FileLQ, LoggedQuantity, LQCollection
-from ScopeFoundry.operations import Operations
-from ScopeFoundry.widgets import SearchField as _BaseSearchField
+from ..helper_funcs import filter_with_patterns, matches_search_terms
+from ..logged_quantity import ArrayLQ, FileLQ, LoggedQuantity, LQCollection
+from ..operations import Operations
+from ..widgets import SearchField as _BaseSearchField
 
 
 class SubtreeAbleObj(Protocol):
@@ -169,8 +169,8 @@ def new_tree_widget(
         partial(on_right_click, tree=tree_widget)
     )
 
-    for obj in objs:
-        SubtreeManager(tree_widget, obj, include, exclude)
+    for index, obj in enumerate(objs):
+        SubtreeManager(tree_widget, obj, include, exclude, index=index)
 
     return tree_widget
 

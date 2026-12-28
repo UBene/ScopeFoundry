@@ -71,6 +71,9 @@ The collection of **Logged Quantities** owned by an **Application** or **Compone
 _Avoid_: Preset, configuration, preferences, parameters
 _Implemented_by_: LQCollection 
 
+**Preferences**
+A user-facing configuration dialog that organizes application configurations without itself being a collection of **Settings**.
+
 **Operation**
 A named action that can be invoked by an **Application** or **Component**, usually through the graphical interface.
 _Avoid_: Button, command
@@ -78,6 +81,56 @@ _Avoid_: Button, command
 **Data Browser**
 An optional application for exploring and displaying **Datasets**.
 _Avoid_: H5 browser
+
+**Presentation**
+An Application-wide strategy for displaying user-interface **Panels**.
+
+**Presentation Shell**
+The presentation-owned container around application-wide UI outside individual
+**Panels**, including main-window chrome, status bar, tree column, quick access,
+and dialog parenting.
+
+**Presentation Host**
+The runtime interface that installs and manages a selected **Presentation** without exposing Presentation-specific UI implementations to the **Application**.
+
+**Menu Registry**
+The Application-owned registry that creates shell menus and registers
+Presentation-specific or feature-specific `QAction` objects.
+
+**Panel**
+A presentation-independent user-interface view displayed by a **Presentation**.
+A Panel may display a Component view, the console, logs, or another framework-owned
+view. MDI Presentation may represent a Panel as a subwindow or tab.
+
+**Status-bar Logging**
+The latest qualifying log record displayed on the main Application status bar.
+
+**Consol Logging**
+Log records written to the terminal stderr stream.
+
+**Log Entry**
+A timestamped record of Application activity or a reported condition.
+
+**Coalesced Log Entry**
+Consecutive equal **Log Entries** represented together with a count.
+
+**Presentation State**
+The persisted state needed to restore an Application's selected **Presentation**,
+including active Panel, window placement, and geometry.
+
+**MDI Presentation**
+A **Presentation** strategy that displays Panels as tabs or subwindows in `QMdiArea`.
+
+**Detached Presentation**
+A **Presentation** strategy that displays each Measurement Panel in a top-level window.
+
+**Docked Presentation**
+A reserved **Presentation** strategy for native docking. Its initial implementation
+uses MDI presentation behavior until a dedicated docking adapter is implemented.
+
+**Favorites Widget**
+The quick-access presentation of an Application's saved favorite Settings,
+Operations, Setting groups, and favorite Profiles.
 
 **ScopeFoundry File**
 A `.scopefoundry` file that stores application-specific configurations applied at startup. Its layout is controlled by the **Core developer**.
@@ -99,6 +152,10 @@ _Avoid_: HDF5 file, data file
 
 **Dynamic Component Lifecycle**
 The discovery and persisted state behavior for restoring, adding, renaming, configuring, removing, and rolling back a **Component** after **Application** startup.
+
+**Application Restart**
+A lifecycle action that ends the current **Application** and begins a fresh **Application** lifecycle while restoring the latest saved Application state.
+_Distinct from_: **Component Reload**
 
 **Component Reload**
 A reset that replaces a running **Component** while preserving its kind, name, order, and persistent **Settings**. Runtime-only state belongs to the retired Component and is not transferred.

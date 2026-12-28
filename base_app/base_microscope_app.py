@@ -1,56 +1,51 @@
 import datetime
+import html
 import inspect
 import json
 import logging
+import os
 import subprocess
 import sys
 import time
 import warnings
 
-from collections import OrderedDict
+
 from functools import partial
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Protocol, Tuple
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ScopeFoundry import h5_io, ini_io
-from ScopeFoundry.base_app.auto_color import auto_color
-from ScopeFoundry.base_app.console_widget import new_console_widget
-from ScopeFoundry.base_app.logging_widget import LoggingWidget
-from ScopeFoundry.dynamical_widgets import (
-    new_favorites_widget,
-    new_tree_widget,
-    new_widget,
-)
-from ScopeFoundry.dynamical_widgets.tree_widget import SearchField
-from ScopeFoundry.component_collection import ComponentCollection
-from ScopeFoundry.helper_funcs import (
-    confirm_on_close,
-    find_matches,
-    get_scopefoundry_version,
-    ignore_on_close,
-    itemize_launchers,
-    load_qt_ui_file,
-    sibling_path,
-    get_child_file,
-    init_docs_path,
-    get_logger_from_class,
-)
-
-from ScopeFoundry.logged_quantity import LoggedQuantity, LQCollection
-from ScopeFoundry.operations import Operation, Operations
-
+from .auto_color import auto_color
+from .console_widget import shutdown_console_widget
 from .base_app import EventFilter, WRITE_RES, get_missing_component
 from .configuration_handler import ConfigurationHandler
 from .profile_manager import ProfileManager
-from .profile_ui import ProfileUI
 from .state_history import StateHistoryManager
-from .state_history_ui import StateHistoryUI
 
-# useful for developing - may cause problems:
-from .base_microscope_app_mdi import Ui_MainWindow
-from .logging_handlers import HtmlHandler, StatusBarHandler, new_log_file_handler
+from .logging_handlers import (
+    StatusBarHandler,
+    new_log_file_handler,
+    new_consol_handler,
+)
 from .show_io_report_dialog import show_io_report_dialog
+from ..presentations import (
+    create_presentation,
+    Presentation,
+    resolve_presentation,
+)
+
+
+from .. import h5_io, ini_io
+
+from ..component_collection import ComponentCollection
+from ..helper_funcs import (
+    find_matches,
+    get_child_file,
+    get_logger_from_class,
+)
+
+from ..logged_quantity import LoggedQuantity, LQCollection
+from ..operations import Operation, Operations
 
 
 class ComponentAlreadyExistsError(ValueError):
@@ -62,7 +57,7 @@ class MeasurementProtocol(Protocol):
     settings: LQCollection
     operations: Operations
     ui: QtWidgets.QWidget
-    subwin: QtWidgets.QMdiSubWindow
+    subwin: object
     activation: LoggedQuantity
     show_btn: QtWidgets.QPushButton
 
@@ -81,13 +76,17 @@ class HardwareProtocol(Protocol):
     def disconnect(self): ...
 
 
+RESTART_EXIT_CODE = 75
+
+
 class BaseMicroscopeApp(QtCore.QObject):
     """Application lifecycle supporting normal and UI-less startup."""
 
     name = "ScopeFoundry"
-    """The name of the microscope app, default is ScopeFoundry."""
-    mdi = True
-    """Multiple Document Interface flag. Tells the app whether to include an MDI widget in the app."""
+    # Deprecated: True selects MDI Presentation; False selects Detached Presentation, None defers to presentation argument.
+    mdi = None
+    no_ui = False
+    presentation = Presentation.MDI
     colorize_components = False
 
     hardware_added = QtCore.Signal(object)
@@ -96,12 +95,60 @@ class BaseMicroscopeApp(QtCore.QObject):
     measurement_removed = QtCore.Signal(object)
 
     def __init__(self, argv: Optional[List[str]] = None, **kwargs: Any) -> None:
-        """Initialize from argv, recognizing ``--no-ui`` or ``no_ui=True``."""
+        """Initialize from argv, recognizing UI and presentation options."""
         super().__init__()
+        for removed_option in ("mdi", "no_ui", "presentation"):
+            if removed_option in kwargs:
+                raise TypeError(
+                    f"{removed_option!r} is not a constructor option; "
+                    "use command-line arguments"
+                )
         argv = list(argv or ())
-        argv_no_ui = "--no-ui" in argv
-        argv = [argument for argument in argv if argument != "--no-ui"]
-        self.no_ui = bool(kwargs.pop("no_ui", argv_no_ui))
+
+        self.no_ui = bool(type(self).no_ui or "--no_ui" in argv or "--no-ui" in argv)
+        enable_console_argument = (
+            "--enable_console" in argv or "--enable-console" in argv
+        )
+        presentation_argument = None
+        filtered_argv = []
+        index = 0
+        while index < len(argv):
+            argument = argv[index]
+            if argument == "--no_ui" or argument == "--no-ui":
+                index += 1
+                continue
+            if argument == "--enable_console" or argument == "--enable-console":
+                index += 1
+                continue
+            if argument == "--presentation":
+                if index + 1 >= len(argv):
+                    raise ValueError("--presentation requires a value")
+                if presentation_argument is not None:
+                    raise ValueError("Specify --presentation only once")
+                presentation_argument = argv[index + 1]
+                index += 2
+                continue
+            filtered_argv.append(argument)
+            index += 1
+        argv = filtered_argv
+        self.enable_console = bool(
+            not self.no_ui
+            and (enable_console_argument or kwargs.get("enable_console", False))
+        )
+        self.presentation = resolve_presentation(
+            (
+                Presentation.MDI
+                if self.mdi is True
+                else (
+                    Presentation.DETACHED
+                    if self.mdi is False
+                    else presentation_argument
+                )
+            ),
+            type(self).presentation,
+        )
+        self._close_prepared = False
+        self._cleanup_started = False
         self._initialization_phase = "not_started"
         self.initialize_core(argv, **kwargs)
         if not self.no_ui:
@@ -125,22 +172,10 @@ class BaseMicroscopeApp(QtCore.QObject):
         try:
             self.icons_path = Path(__file__).parent / "icons"
             headless = kwargs.get("headless", False)
-            self.enable_console = (
-                False if headless else kwargs.get("enable_console", True)
-            )
-            self.enable_html_handler = (
-                False
-                if headless
-                else kwargs.get(
-                    "enable_html_handler",
-                    kwargs.get("enable_html_logging", True),
-                )
-            )
-            self._html_handler = None
-            self._html_log_handler = None
             self._setup_qtapp(argv)
             self.q_object = QtCore.QObject()
             self._setup_logging_core()
+            self.status_actions = {}
 
             self._subtree_managers_ = []
             self._widgets_managers_ = []
@@ -181,7 +216,8 @@ class BaseMicroscopeApp(QtCore.QObject):
             )
 
             self.configuration_handler = ConfigurationHandler(self)
-            from ScopeFoundry.recommendations import RecommendationEngine
+            self._setup_consol_logging()
+            from ..recommendations import RecommendationEngine
 
             try:
                 associated_project_folder = (
@@ -210,6 +246,7 @@ class BaseMicroscopeApp(QtCore.QObject):
             self.dynamic_components = DynamicComponents(self)
             history_dir = self.profile_manager.store.profiles_dir / "history"
             self.state_history = StateHistoryManager(self, history_dir)
+            self._restart_requested = False
             self.logo_path = str(self.icons_path / "scopefoundry_logo2B_1024.png")
             self.quickbar = None
         except Exception:
@@ -223,38 +260,8 @@ class BaseMicroscopeApp(QtCore.QObject):
             raise RuntimeError("Cannot initialize UI for an Application in no-UI mode")
         self._enter_initialization_phase("ui", "core", "ui_in_progress")
         try:
-            self.setup_console_widget()
-            self._setup_logging_ui()
-            self.favorites_widget = new_favorites_widget(self)
-            self.favorites_widget.main_widget.setMaximumWidth(300)
-
-            from .recommendations_ui import RecommendationsUI
-
-            self.recommendations_ui = RecommendationsUI(self)
-            self.profile_ui = ProfileUI(self, self.profile_manager)
-            history_dir = self.profile_manager.store.profiles_dir / "history"
-            self.state_history_ui = StateHistoryUI(
-                self,
-                history_dir,
-                manager=self.state_history,
-            )
-            self.profile_ui.history = self.state_history_ui
-            self._install_deferred_setting_ui_actions()
-
-            self._setup_ui_base()
-            self.recommendations_ui.application.refresh_lightweight()
-            self.recommendations_ui.start_update_probe()
-            self._setup_ui_buttons()
-            self._setup_ui_tree_column()
-            self._connect_component_ui_signals()
-            if self.mdi:
-                self._setup_ui_mdi_area()
-            self._setup_ui_menu_bar()
-            self.setup_ui()
-            self._register_operation_shortcuts()
-            self._post_setup_ui_quickaccess()
-            self._setup_ui_logo()
-            self._add_docs_to_help_menu()
+            self._presentation = create_presentation(self, self.presentation)
+            self._presentation.initialize_ui()
         except Exception:
             self._initialization_phase = "failed"
             raise
@@ -276,6 +283,16 @@ class BaseMicroscopeApp(QtCore.QObject):
             else:
                 self._finalize_component_ui()
                 self.profile_ui.initialize_startup_profile()
+                if getattr(self, "_presentation", None) is not None:
+                    self._presentation.hide_initial_auxiliary_panels()
+            if os.environ.pop("SCOPEFOUNDRY_RESTART", ""):
+                entries = self.state_history.entry_paths()
+                if entries:
+                    _, snapshot_path = entries[-1]
+                    self.state_history.restore_snapshot(
+                        snapshot_path.name,
+                        restore_window_positions=not self.no_ui,
+                    )
         except Exception:
             self._initialization_phase = "failed"
             raise
@@ -283,9 +300,7 @@ class BaseMicroscopeApp(QtCore.QObject):
 
     def _finalize_component_ui(self) -> None:
         self.favorites_widget.refresh_widgets()
-        if self.quickbar is not None:
-            self.ui.quickaccess_scrollArea.setVisible(True)
-        self._adjust_quickaccess_scroll_area_size_policies()
+        self._presentation.refresh_quickaccess()
 
     def _app_implementation_ini_files(self) -> List[Path]:
         return sorted(
@@ -309,6 +324,8 @@ class BaseMicroscopeApp(QtCore.QObject):
         if not self.qtapp:
             self.qtapp = QtWidgets.QApplication(argv)
         self.qtapp.setApplicationName(self.name)
+        if hasattr(self.qtapp, "setApplicationDisplayName"):
+            self.qtapp.setApplicationDisplayName(self.name)
 
     @property
     def this_path(self) -> Path:
@@ -318,94 +335,207 @@ class BaseMicroscopeApp(QtCore.QObject):
     def this_filename(self) -> str:
         return Path(__file__).name
 
-    def setup_dark_mode_option(self, dark_mode: bool = None) -> None:
-        if hasattr(self.qtapp.styleHints(), "setColorScheme") and dark_mode is None:
-            choices = QtCore.Qt.ColorScheme
-            initial = QtCore.Qt.ColorScheme.Unknown.value
-            self.settings.New(
-                name="dark_mode",
-                dtype=int,
-                choices=choices,
-                initial=initial,
-                description=f"<i>{QtCore.Qt.ColorScheme.Unknown.name}</i> let the operating system decide",
-            ).add_listener(self.set_color_scheme, argtype=int)
-        elif dark_mode:
-            warnings.warn(
-                "dark mode selection only available with Qt6.8+: pip install PyQt6 or pip install --upgrade PyQt6. trying to use qdarkmode",
-                RuntimeWarning,
-            )
-            try:
-                import qdarktheme
+    @property
+    def ui(self):
+        if getattr(self, "no_ui", False):
+            raise AttributeError("BaseMicroscopeApp has no ui in no-UI mode")
+        warnings.warn(
+            "BaseMicroscopeApp.ui is deprecated; use the Presentation API",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        presentation = getattr(self, "_presentation", None)
+        return getattr(presentation, "main_window", None)
 
-                self.qtapp.setStyleSheet(
-                    self.qtapp.styleSheet() + qdarktheme.load_stylesheet("dark")
-                )
-            except Exception as err:
-                warnings.warn(
-                    "trying to use qdarkmode failed. pip install pyqtdarkmode",
-                    RuntimeWarning,
-                )
-                print(f"qdarkmode unavailable: {err}")
-        else:
-            warnings.warn(
-                "dark mode selection only available with Qt6.8+: pip install PyQt6 or pip install --upgrade PyQt6",
-                RuntimeWarning,
-            )
+    @ui.setter
+    def ui(self, value):
+        warnings.warn(
+            "Setting BaseMicroscopeApp.ui is deprecated",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+
+    def setup_dark_mode_option(self, dark_mode: bool = None) -> None:
+        presentation = getattr(self, "_presentation", None)
+        if presentation is None:
+            from ..presentations.mdi import MdiPresentationShell
+
+            presentation = MdiPresentationShell(self)
+        presentation.setup_dark_mode(dark_mode)
 
     def set_color_scheme(self, choice: int) -> None:
         scheme = {c.value: c for c in QtCore.Qt.ColorScheme}[choice]
         self.qtapp.styleHints().setColorScheme(scheme)
 
     def close(self) -> None:
-        on_close = getattr(self, "on_close", None)
-        if callable(on_close):
-            on_close()
+        try:
+            self._prepare_for_close()
+        finally:
+            self._cleanup_resources()
+
+    def _resolve_restart_project_folder(self) -> Path:
+        try:
+            project_folder = self.configuration_handler.get_project_folder()
+        except (OSError, ValueError, AttributeError):
+            project_folder = None
+
+        if project_folder is None:
+            implementation_path = (
+                Path(getattr(self, "implementation_path", Path.cwd()))
+                .expanduser()
+                .resolve()
+            )
+            marker = Path(".scopefoundry") / "tools.ini"
+            for candidate in (implementation_path, *implementation_path.parents):
+                if (candidate / marker).is_file():
+                    project_folder = candidate
+                    break
+            if project_folder is None:
+                project_folder = implementation_path
+
+        return Path(project_folder).expanduser().resolve()
+
+    def _derive_restart_module_name(self, project_folder: Path) -> Optional[str]:
+        implementation_file = getattr(self, "implementation_file", None)
+        if implementation_file is None:
+            return None
+
+        implementation_file = Path(implementation_file).expanduser().resolve()
+        implementation_path = implementation_file.parent
+        try:
+            relative_path = implementation_path.relative_to(project_folder)
+        except ValueError:
+            relative_path = Path()
+
+        if implementation_file.name == "__init__.py":
+            parts = (
+                list(relative_path.parts) + [implementation_path.name]
+                if relative_path.parts
+                else [implementation_path.name]
+            )
+        else:
+            parts = list(relative_path.parts) + [implementation_file.stem]
+
+        return ".".join(part.replace("-", "_") for part in parts) or None
+
+    def _cleanup_resources(self) -> None:
+        if self._cleanup_started:
+            return
+        self._cleanup_started = True
+
+        console_widget = getattr(self, "console_widget", None)
+        if console_widget is not None:
+            try:
+                shutdown_console_widget(console_widget)
+            except Exception:
+                self.log.exception("Could not shut down the console cleanly")
+
+        status_bar_handler = getattr(self, "_status_bar_handler", None)
+        if status_bar_handler is not None:
+            logging.getLogger().removeHandler(status_bar_handler)
+            status_bar_handler.close()
+            self._status_bar_handler = None
+
+        consol_handler = getattr(self, "_consol_handler", None)
+        if consol_handler is not None:
+            logging.getLogger().removeHandler(consol_handler)
+            consol_handler.close()
+            self._consol_handler = None
 
         root_logger = logging.getLogger()
-        handlers = (
-            getattr(self, "_html_handler", None),
-            getattr(self, "_html_log_handler", None),
-            getattr(self, "log_file_handler", None),
-        )
+        handlers = (getattr(self, "log_file_handler", None),)
         for handler in dict.fromkeys(
             handler for handler in handlers if handler is not None
         ):
             root_logger.removeHandler(handler)
             handler.close()
+        presentation = getattr(self, "_presentation", None)
+        if presentation is not None:
+            presentation.teardown_resources()
+        for widget_name in ("console_widget",):
+            widget = getattr(self, widget_name, None)
+            if widget is not None:
+                close_event_eater = getattr(widget, "closeEventEater", None)
+                if close_event_eater is not None:
+                    widget.removeEventFilter(close_event_eater)
+                    del widget.closeEventEater
+                widget.close()
+                widget.deleteLater()
+        self.qtapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        self.qtapp.processEvents()
 
-        if not self.no_ui:
-            for widget_name in ("console_widget", "logging_widget", "ui"):
-                widget = getattr(self, widget_name, None)
-                if widget is not None:
-                    close_event_eater = getattr(widget, "closeEventEater", None)
-                    if close_event_eater is not None:
-                        widget.removeEventFilter(close_event_eater)
-                    widget.close()
-                    widget.deleteLater()
-            self.qtapp.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
-            self.qtapp.processEvents()
+    def _prepare_for_close(self) -> None:
+        if self._close_prepared:
+            return
+        self._close_prepared = True
+        on_close = getattr(self, "on_close", None)
+        if callable(on_close):
+            on_close()
+        presentation = getattr(self, "_presentation", None)
+        if presentation is not None:
+            presentation.teardown_ui()
 
     def exec_(self) -> int:
-        return self.qtapp.exec_()
+        try:
+            exit_code = self.qtapp.exec_()
+        finally:
+            self.close()
+
+        if getattr(self, "_restart_requested", False):
+            env = os.environ.copy()
+            env["SCOPEFOUNDRY_RESTART"] = "1"
+            project_folder = self._resolve_restart_project_folder()
+            os.chdir(project_folder)
+            original_argv = getattr(sys, "orig_argv", None)
+            if original_argv:
+                original_tail = list(original_argv)[1:]
+                if (
+                    original_tail
+                    and original_tail[0] not in ("-m", "-c")
+                    and str(original_tail[0]).endswith(".py")
+                ):
+                    module_name = self._derive_restart_module_name(project_folder)
+                    if module_name:
+                        argv = [sys.executable, "-m", module_name, *original_tail[1:]]
+                    else:
+                        argv = [sys.executable, *original_tail]
+                else:
+                    argv = [sys.executable, *original_tail]
+            else:
+                implementation_file = getattr(
+                    self,
+                    "implementation_file",
+                    Path(sys.argv[0]),
+                )
+                argv = [sys.executable, str(implementation_file)]
+                argv.extend(sys.argv[1:])
+            try:
+                os.execve(sys.executable, argv, env)
+            except OSError as error:
+                if hasattr(self, "log"):
+                    self.log.error(
+                        f"Could not replace the Application process: {error}"
+                    )
+            return RESTART_EXIT_CODE
+
+        return exit_code
+
+    def restart(self) -> bool:
+        """Request a clean Application restart after the event loop and resources close."""
+        if getattr(self, "_restart_requested", False):
+            return False
+
+        self._restart_requested = True
+        QtWidgets.QApplication.quit()
+        return True
 
     def setup_console_widget(self, kernel: Any = None) -> QtWidgets.QWidget:
-        if self._ui_only_call_unavailable("Creating a console widget"):
-            return None
-        if not self.enable_console:
-            self.console_widget = QtWidgets.QWidget()
-            self.console_widget.setWindowIcon(
-                QtGui.QIcon(str(self.icons_path / "console_logo.png"))
-            )
-            return self.console_widget
-        try:
-            self.console_widget = new_console_widget(self, kernel)
-        except Exception as err:
-            print(f"failed to setup console widget {err}")
-            self.console_widget = QtWidgets.QWidget()
-        self.console_widget.setWindowIcon(
-            QtGui.QIcon(str(self.icons_path / "console_logo.png"))
-        )
-        return self.console_widget
+        presentation = getattr(self, "_presentation", None)
+        if presentation is None:
+            from ..presentations.mdi import MdiPresentationShell
+
+            presentation = MdiPresentationShell(self)
+        return presentation.setup_console(kernel)
 
     def _setup_logging_core(self) -> None:
         self.log = get_logger_from_class(self)
@@ -414,35 +544,30 @@ class BaseMicroscopeApp(QtCore.QObject):
         logging.getLogger("traitlets").setLevel(logging.WARN)
         logging.getLogger("ipykernel.inprocess").setLevel(logging.WARN)
         logging.getLogger("LoggedQuantity").setLevel(logging.WARN)
-        logging.getLogger("PyQt5").setLevel(logging.WARN)
-
-    def _setup_logging_ui(self) -> None:
-        if self.no_ui:
-            return
-        self.logging_widget = LoggingWidget()
-        self.logging_widget.setWindowIcon(
-            QtGui.QIcon(str(self.icons_path / "log_logo.png"))
-        )
-        if self.enable_html_handler:
-            handler = HtmlHandler(level=logging.DEBUG)
-            handler.new_log_signal.connect(self.logging_widget.on_new_log)
-            logging.getLogger().addHandler(handler)
-            self._html_handler = handler
-            self._html_log_handler = handler
+        logging.getLogger("PyQt5").setLevel(logging.ERROR)
+        logging.getLogger("PyQt6").setLevel(logging.ERROR)
+        logging.getLogger("PySide6").setLevel(logging.ERROR)
+        logging.getLogger("Qt").setLevel(logging.ERROR)
+        self._logging_core_initialized = True
 
     def setup_logging(self) -> None:
-        """Initialize logging and its UI widget."""
+        """Initialize logging."""
         if not hasattr(self, "log"):
+            self.log = logging.getLogger(self.__class__.__name__)
+        if not hasattr(self, "_logging_core_initialized"):
             self._setup_logging_core()
-        if self._ui_only_call_unavailable("Creating logging UI"):
-            return
-        self._setup_logging_ui()
+
+    def _setup_logging_ui(self) -> None:
+        """Logging UI setup hook kept for presentation initialization compatibility."""
 
     def settings_save_ini_ask(self, dir: str = None, save_ro: bool = True) -> str:
         if self._ui_only_call_unavailable("Selecting a Settings file to save"):
             return ""
         fname, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self.ui, caption="Save Settings", dir="", filter="Settings (*.ini)"
+            self._presentation.dialog_parent(),
+            caption="Save Settings",
+            dir="",
+            filter="Settings (*.ini)",
         )
         if fname:
             self.settings_save_ini(fname, save_ro=save_ro)
@@ -531,7 +656,7 @@ class BaseMicroscopeApp(QtCore.QObject):
             if lq is None:
                 continue
             lq.propose_value(name, value)
-        self.log.info("proposed values %s", name)
+        self.log.info(f"proposed settings values {name}")
 
     def add_operation(
         self,
@@ -548,7 +673,7 @@ class BaseMicroscopeApp(QtCore.QObject):
 
     def _register_operation_shortcuts(self) -> None:
         """QShortcut needs a widget parent, available once the main window exists."""
-        self.operations.set_shortcut_parent(self.ui)
+        self.operations.set_shortcut_parent(self._presentation.dialog_parent())
 
     def load_microscope_config(self) -> Dict[str, Any]:
         return self.configuration_handler.load_config()
@@ -659,11 +784,11 @@ class BaseMicroscopeApp(QtCore.QObject):
         self.measurement_removed.connect(self._on_measurement_removed_ui)
 
     def _on_hardware_added_ui(self, hw: HardwareProtocol) -> None:
-        from ScopeFoundry.dynamical_widgets.tree_widget import SubtreeManager
+        from ..dynamical_widgets.tree_widget import SubtreeManager
 
-        index = len(self.hardware) - 1 - list(self.hardware).index(hw.name)
+        index = list(self.hardware).index(hw.name)
         SubtreeManager(self.hw_tree, hw, index=index)
-        hw.operations.set_shortcut_parent(self.ui)
+        hw.operations.set_shortcut_parent(self._presentation.dialog_parent())
 
     def _on_hardware_removed_ui(self, hw: HardwareProtocol) -> None:
         for subtree_manager in list(hw._subtree_managers_):
@@ -671,11 +796,11 @@ class BaseMicroscopeApp(QtCore.QObject):
         hw._subtree_managers_.clear()
 
     def _on_measurement_added_ui(self, measure: MeasurementProtocol) -> None:
-        from ScopeFoundry.dynamical_widgets.tree_widget import SubtreeManager
+        from ..dynamical_widgets.tree_widget import SubtreeManager
 
-        index = len(self.measurements) - 1 - list(self.measurements).index(measure.name)
+        index = list(self.measurements).index(measure.name)
         SubtreeManager(self.mm_tree, measure, index=index)
-        measure.operations.set_shortcut_parent(self.ui)
+        measure.operations.set_shortcut_parent(self._presentation.dialog_parent())
 
     def _on_measurement_removed_ui(self, measure: MeasurementProtocol) -> None:
         for subtree_manager in list(measure._subtree_managers_):
@@ -690,20 +815,20 @@ class BaseMicroscopeApp(QtCore.QObject):
         if name in self._loaded_measure_uis:
             ui = self._loaded_measure_uis[name]
             if ui:
-                if self.mdi and getattr(measure, "subwin", None):
-                    self.ui.mdiArea.removeSubWindow(measure.subwin)
-                    measure.subwin.deleteLater()
+                panel_id = f"mm/{name}"
+                if self._presentation.panel_exists(panel_id):
+                    self._presentation.remove_panel(panel_id)
                     measure.subwin = None
                 else:
                     ui.close()
                     ui.deleteLater()
             del self._loaded_measure_uis[name]
 
-        self._measure_menu_actions.pop(name, None)
         self._pending_win_states.pop(name, None)
-        for action in self.ui.menuWindow.actions():
+        view_menu = self.menu_registry.ensure_menu("window", "View")
+        for action in view_menu.actions():
             if action.text() == name:
-                self.ui.menuWindow.removeAction(action)
+                view_menu.removeAction(action)
                 break
 
     @QtCore.Slot(str, object, object)
@@ -786,445 +911,388 @@ class BaseMicroscopeApp(QtCore.QObject):
         except Exception as error:
             self.log.exception("Could not reload component %s", component.name)
             QtWidgets.QMessageBox.warning(
-                self.ui, "Component reload failed", str(error)
+                self._presentation.dialog_parent(),
+                "Component reload failed",
+                str(error),
             )
             return
         self.show_status_bar_msg(f"Reloaded component {replacement.name}", 5000)
 
     def _setup_log_file_handler(self) -> None:
+        enabled = self.configuration_handler.get_config_value(
+            "file_logging_enabled", True
+        )
+        level_name = self.configuration_handler.get_config_value(
+            "file_logging_level", "INFO"
+        )
+        if not isinstance(enabled, bool):
+            enabled = True
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "INFO"
+        self._apply_file_logging(enabled, level_name)
+
+    def _apply_file_logging(self, enabled: bool, level_name: str) -> None:
+        root_logger = logging.getLogger()
+        handler = getattr(self, "log_file_handler", None)
+        if handler is not None:
+            root_logger.removeHandler(handler)
+            handler.close()
+            self.log_file_handler = None
+        if not enabled:
+            return
         log_path = self.working_dir / "log"
         if not log_path.is_dir():
             log_path.mkdir(parents=True)
         _fname = f"{self.name}_log_{datetime.datetime.now():%y%m%d_%H%M%S}.txt"
-        self.log_file_handler = new_log_file_handler(log_path / _fname)
+        self.log_file_handler = new_log_file_handler(
+            log_path / _fname,
+            getattr(logging, level_name),
+        )
         logging.getLogger().addHandler(self.log_file_handler)
 
-    def _setup_ui_base(self) -> None:
-        """Load the main window and initialize its UI containers."""
-        if not hasattr(self, "ui_filename"):
-            self.ui_filename = sibling_path(__file__, "base_microscope_app_mdi.ui")
+    def set_file_logging_enabled(self, enabled: bool) -> None:
+        level_name = self.configuration_handler.get_config_value(
+            "file_logging_level", "INFO"
+        )
+        self.configuration_handler.set_config_value(
+            "file_logging_enabled", bool(enabled)
+        )
+        self._apply_file_logging(bool(enabled), level_name)
 
-        self.ui = load_qt_ui_file(self.ui_filename)
-        self.ui: Ui_MainWindow = self.ui  # useful for developing - may cause problems
-        self.ui.mdiArea.setVisible(self.mdi)
-        self.ui.mdiArea.setMinimumSize(QtCore.QSize(0, 0))
-        self.ui.quickaccess_scrollArea.setVisible(self.mdi)
+    def set_file_logging_level(self, level_name: str) -> None:
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "INFO"
+        enabled = self.configuration_handler.get_config_value(
+            "file_logging_enabled", True
+        )
+        self.configuration_handler.set_config_value("file_logging_level", level_name)
+        self._apply_file_logging(bool(enabled), level_name)
 
-        if self.mdi:
-            self.ui.col_splitter.setStretchFactor(0, 0)
-            self.ui.col_splitter.setStretchFactor(1, 1)
-
-        self._loaded_measure_uis = {}
-        self._measure_menu_actions = {}
-        self._pending_win_states = {}
-
-        self.ui.show()
-        self.ui.activateWindow()
-
-        if getattr(self, "_confirm_close", True):
-            confirm_on_close(
-                widget=self.ui,
-                title=f"Close {self.name}?",
-                message=f"Do you wish to shut down {self.name}",
-                func_on_close=self.on_close,
+    def _setup_consol_logging(self) -> None:
+        configuration_handler = getattr(self, "configuration_handler", None)
+        if configuration_handler is None:
+            enabled = False
+            level_name = "DEBUG"
+        else:
+            enabled = configuration_handler.get_config_value(
+                "consol_logging_enabled", False
             )
-        handler = StatusBarHandler(logging.INFO, self.show_status_bar_msg)
-        self.log.addHandler(handler)
+            level_name = configuration_handler.get_config_value(
+                "consol_logging_level", "DEBUG"
+            )
+        if not isinstance(enabled, bool):
+            enabled = False
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "DEBUG"
+        self._apply_consol_logging(enabled, level_name)
 
-        with open(self.this_path / "base_app" / "base_microscope_app.qss", "r") as file:
-            self.qtapp.setStyleSheet(self.qtapp.styleSheet() + file.read())
+    def _apply_consol_logging(self, enabled: bool, level_name: str) -> None:
+        root_logger = logging.getLogger()
+        handler = getattr(self, "_consol_handler", None)
+        if not enabled:
+            if handler is not None:
+                root_logger.removeHandler(handler)
+                handler.close()
+                self._consol_handler = None
+            return
+        level = getattr(logging, level_name)
+        if handler is None:
+            handler = new_consol_handler(level)
+            root_logger.addHandler(handler)
+        else:
+            handler.setLevel(level)
+            if handler not in root_logger.handlers:
+                root_logger.addHandler(handler)
+        print(f"Consol logging applied: enabled={enabled}, level={level_name}")
+        self._consol_handler = handler
+
+    def set_consol_logging_enabled(self, enabled: bool) -> None:
+        level_name = self.configuration_handler.get_config_value(
+            "consol_logging_level", "DEBUG"
+        )
+        self.configuration_handler.set_config_value(
+            "consol_logging_enabled", bool(enabled)
+        )
+        self._apply_consol_logging(bool(enabled), level_name)
+
+    def set_consol_logging_level(self, level_name: str) -> None:
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "DEBUG"
+        enabled = self.configuration_handler.get_config_value(
+            "consol_logging_enabled", False
+        )
+        self.configuration_handler.set_config_value("consol_logging_level", level_name)
+        self._apply_consol_logging(bool(enabled), level_name)
+
+    def _setup_status_bar_logging(self) -> None:
+        enabled = self.configuration_handler.get_config_value(
+            "status_bar_logging_enabled", True
+        )
+        level_name = self.configuration_handler.get_config_value(
+            "status_bar_logging_level", "INFO"
+        )
+        if not isinstance(enabled, bool):
+            enabled = True
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "INFO"
+        self._apply_status_bar_logging(enabled, level_name)
+
+    def _apply_status_bar_logging(self, enabled: bool, level_name: str) -> None:
+        root_logger = logging.getLogger()
+        handler = getattr(self, "_status_bar_handler", None)
+        if handler is not None:
+            root_logger.removeHandler(handler)
+            handler.close()
+            self._status_bar_handler = None
+
+        if not enabled:
+            self._presentation.clear_status_bar()
+            self._presentation.set_status_bar_style("")
+            label = getattr(self, "_status_bar_message_label", None)
+            if label is not None:
+                label.set_rich_text("")
+            return
+
+        handler = StatusBarHandler(
+            getattr(logging, level_name),
+            lambda msg: self.show_status_bar_msg(msg, 0),
+        )
+        root_logger.addHandler(handler)
+        self._status_bar_handler = handler
+
+    def set_status_bar_logging_enabled(self, enabled: bool) -> None:
+        level_name = self.configuration_handler.get_config_value(
+            "status_bar_logging_level", "INFO"
+        )
+        self.configuration_handler.set_config_value(
+            "status_bar_logging_enabled", bool(enabled)
+        )
+        self._apply_status_bar_logging(bool(enabled), level_name)
+
+    def set_status_bar_logging_level(self, level_name: str) -> None:
+        if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            level_name = "INFO"
+        enabled = self.configuration_handler.get_config_value(
+            "status_bar_logging_enabled", True
+        )
+        self.configuration_handler.set_config_value(
+            "status_bar_logging_level", level_name
+        )
+        self._apply_status_bar_logging(bool(enabled), level_name)
 
     def show_status_bar_msg(self, msg: str, timeout: int = 2000) -> None:
         if self._ui_only_call_unavailable("Status-bar messages"):
             return
-        self.ui.statusbar.showMessage(msg, timeout)
+        rich_text = self._format_status_bar_message(msg)
+        label = self._presentation.set_status_bar_message(rich_text)
 
-    def _setup_ui_buttons(self) -> None:
-        # since v 1.6 no longer required if default .ui is used.
-        if hasattr(self.ui, "console_pushButton"):
-            self.ui.console_pushButton.clicked.connect(self.console_widget.show)
-            self.ui.console_pushButton.clicked.connect(
-                self.console_widget.activateWindow
+        generation = getattr(self, "_status_bar_message_generation", 0) + 1
+        self._status_bar_message_generation = generation
+        if timeout:
+            QtCore.QTimer.singleShot(
+                timeout,
+                lambda: (
+                    label.set_rich_text("")
+                    if getattr(self, "_status_bar_message_generation", 0) == generation
+                    else None
+                ),
             )
-        if hasattr(self.ui, "settings_autosave_pushButton"):
-            self.ui.settings_autosave_pushButton.clicked.connect(
-                self.settings_auto_save_ini
+
+    @staticmethod
+    def _status_bar_message_max_width(window_width: int) -> int:
+        return max(0, int(window_width * 0.95))
+
+    @staticmethod
+    def _format_status_bar_message(msg: str) -> str:
+        severity_colors = {
+            "DEBUG": "#6C757D",
+            "INFO": "#0078D4",
+            "WARNING": "#B26A00",
+            "ERROR": "#C62828",
+            "CRITICAL": "#8B0000",
+        }
+        severity = next(
+            (level for level in severity_colors if msg.startswith(f"{level} | ")),
+            None,
+        )
+        if severity is None:
+            return html.escape(msg)
+        remainder = msg[len(severity) :]
+        return (
+            f'<span style="color:{severity_colors[severity]};">'
+            f"{html.escape(severity)}</span>"
+            f"{html.escape(remainder)}"
+        )
+
+    def _show_console(self, checked: bool = False) -> None:
+        if self.no_ui:
+            return
+        if getattr(self, "console_widget", None) is None:
+            self.enable_console = True
+            self.setup_console_widget()
+        if getattr(self, "console_widget", None) is None:
+            return
+        if not self._presentation.panel_exists("console"):
+            panel = self._presentation.add_panel(
+                "console",
+                "Console",
+                self.console_widget,
             )
-        if hasattr(self.ui, "settings_load_last_pushButton"):
-            self.ui.settings_load_last_pushButton.clicked.connect(
-                self.settings_load_last
-            )
-        if hasattr(self.ui, "settings_save_pushButton"):
-            self.ui.settings_save_pushButton.clicked.connect(self.settings_save_dialog)
-        if hasattr(self.ui, "settings_load_pushButton"):
-            self.ui.settings_load_pushButton.clicked.connect(self.settings_load_dialog)
-
-    def _setup_ui_tree_column(self) -> None:
-
-        self.mm_tree = new_tree_widget(
-            self.measurements.values(),
-            ["Measurements", "Value"],
-        )
-        self.hw_tree = new_tree_widget(
-            self.hardware.values(),
-            ["Hardware", "Value"],
-        )
-        app_widget = new_widget(
-            obj=self,
-            title="app",
-            style="form",
-            include=("save_dir", "sample"),
-        )
-        app_widget.setAcceptDrops(True)
-        app_widget.dragEnterEvent = self.on_drag_on_app_widget
-        app_widget.dropEvent = self.on_drop_on_app_widget
-        app_widget.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Minimum,
-            QtWidgets.QSizePolicy.Policy.Maximum,
-        )
-        settings_btn = QtWidgets.QPushButton(" Preferences")
-        self.settings_btn = settings_btn
-        settings_btn.clicked.connect(lambda _checked=False: self.show_app_settings())
-        settings_btn.setIcon(QtGui.QIcon(str(self.settings_icon_path)))
-        recommendation_btn = QtWidgets.QPushButton()
-        recommendation_btn.setObjectName("recommendation_indicator")
-        recommendation_btn.setText("")
-        recommendation_btn.setToolTip("Open application recommendations")
-        recommendation_btn.clicked.connect(
-            lambda _checked=False: self.show_app_settings("recommendations")
-        )
-        recommendation_btn.hide()
-        self.recommendation_btn = recommendation_btn
-        if hasattr(self, "recommendations_ui"):
-            self.recommendations_ui.set_recommendation_button(recommendation_btn)
-        relaod_btn = self.operations.new_button("Reload_Codes")
-        relaod_btn.setText("")
-        relaod_btn.setFixedWidth(20)
-        self._app_widget_buttons_layout = QtWidgets.QHBoxLayout()
-        self._app_widget_buttons_layout.addWidget(relaod_btn)
-        self._app_widget_buttons_layout.addWidget(settings_btn)
-        self._app_widget_buttons_layout.addWidget(recommendation_btn)
-        app_widget.layout().addLayout(self._app_widget_buttons_layout)
-        app_widget.setObjectName("app_settings")
-        app_widget.setTitle("to inspect drop a .h5 or .ini, to load also press ctrl")
-
-        self.tree_search_field = SearchField(
-            self.hw_tree, self.mm_tree, placeholder="search path, e.g. hw/power…"
-        )
-        self.ui.tree_layout.addWidget(self.tree_search_field)
-        self.add_component_button = QtWidgets.QPushButton("Add or remove components...")
-        self.add_component_button.clicked.connect(
-            lambda _checked=False: self.show_app_settings("components")
-        )
-        self.ui.tree_layout.addWidget(self.add_component_button)
-        self.show_hidden_checkbox = QtWidgets.QCheckBox("show hidden")
-        self.show_hidden_checkbox.setToolTip(
-            "List hardware and measurements whose 'hidden' setting is checked"
-        )
-        self.show_hidden_checkbox.toggled.connect(self.hw_tree.set_show_hidden)
-        self.show_hidden_checkbox.toggled.connect(self.mm_tree.set_show_hidden)
-        search_layout = QtWidgets.QHBoxLayout()
-        search_layout.setContentsMargins(0, 0, 0, 0)
-        search_layout.addWidget(self.tree_search_field, 1)
-        search_layout.addWidget(self.show_hidden_checkbox)
-        self.ui.tree_layout.addLayout(search_layout)
-
-        splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
-        splitter.addWidget(self.hw_tree)
-        splitter.addWidget(self.mm_tree)
-        splitter.addWidget(app_widget)
-        self.ui.tree_layout.addWidget(splitter)
-
-    def _setup_ui_mdi_area(self) -> None:
-        self.ui.mdiArea.setTabsClosable(False)
-        self.ui.mdiArea.setTabsMovable(True)
-
-        self.logging_subwin = self.add_mdi_subwin(self.logging_widget, "Log")
-        self.console_subwin = self.add_mdi_subwin(self.console_widget, "Console")
+            self.console_subwin = panel
+        self._presentation.show_panel("console")
 
     def _on_measure_hidden_changed(self, measure: MeasurementProtocol, hidden) -> None:
         """Hiding only hides the window; ui and subwin stay alive."""
-        if not hasattr(self, "ui"):
+        if getattr(self._presentation, "main_window", None) is None:
             return
-        action = self._measure_menu_actions.get(measure.name)
-        if action is not None:
-            action.setVisible(not hidden)
+        panel_id = f"mm/{measure.name}"
         if hidden:
-            widget = (
-                measure.subwin
-                if self.mdi
-                else self._loaded_measure_uis.get(measure.name)
-            )
-            if widget is not None:
-                widget.hide()
+            self._presentation.hide_panel(panel_id)
             return
         ui = self.load_measure_ui(measure)
-        widget = measure.subwin if self.mdi else ui
-        if widget is not None:
-            widget.show()
+        panel = self._presentation.get_panel(panel_id)
+        if panel is not None:
+            panel.show()
 
     def _load_all_measure_uis(self) -> None:
         for measure in self.measurements.values():
             if not measure.settings["hidden"]:
                 self.load_measure_ui(measure)
-        self.ui.action_load_all_measure_uis.setVisible(False)
+        action = self.menu_registry.actions.get("load_all_measurement_uis")
+        if action is not None:
+            action.setVisible(False)
 
     def _setup_ui_menu_bar(self) -> None:
-        self.ui.action_set_data_dir.triggered.connect(self.save_dir.file_browser)
-        self.ui.action_load_ini.triggered.connect(self.settings_load_dialog)
-        self.ui.action_auto_save_ini.triggered.connect(self.settings_auto_save_ini)
-        self.ui.action_save_ini.triggered.connect(self.settings_save_dialog)
-        self.ui.action_load_last.triggered.connect(self.settings_load_last)
-        self.ui.action_load_measurement_data.triggered.connect(
-            self.load_measurement_data_dialog
+        registry = self.menu_registry
+
+        registry.add_submenu_action(
+            "file",
+            "legacy",
+            "set_data_dir",
+            "Set Data Save Directory ...",
+            callback=self.save_dir.file_browser,
+            shortcut="Ctrl+D",
         )
-        if self.mdi:
-            self.ui.action_console.triggered.connect(
-                partial(self.bring_mdi_subwin_to_front, subwin=self.console_subwin)
-            )
-            self.ui.action_log_viewer.triggered.connect(
-                partial(self.bring_mdi_subwin_to_front, subwin=self.logging_subwin)
-            )
-        else:
-            self.ui.action_console.triggered.connect(self.console_widget.show)
-            self.ui.action_log_viewer.triggered.connect(self.logging_widget.show)
-        self.ui.action_console.setIcon(self.console_widget.windowIcon())
-        self.ui.action_log_viewer.setIcon(self.logging_widget.windowIcon())
-        self.ui.action_propose_from_file.triggered.connect(
-            self.settings.get_lq("propose_from_file").file_browser
+        registry.add_submenu_action(
+            "file",
+            "legacy",
+            "load_ini",
+            "&Load Settings ...",
+            callback=self.settings_load_dialog,
+            shortcut="Ctrl+O",
+        )
+        registry.add_submenu_action(
+            "file",
+            "legacy",
+            "auto_save_ini",
+            "Save Settings",
+            callback=self.settings_auto_save_ini,
+            shortcut="Ctrl+S",
+        )
+        registry.add_submenu_action(
+            "file",
+            "legacy",
+            "save_ini",
+            "&Save Settings As ...",
+            callback=self.settings_save_dialog,
+            shortcut="Ctrl+Shift+S",
+        )
+        registry.add_submenu_action(
+            "file",
+            "legacy",
+            "load_last",
+            "Load last Settings",
+            callback=self.settings_load_last,
+        )
+        registry.add_separator("file")
+        registry.add_action(
+            "file",
+            "load_measurement_data",
+            "Load Measurement data",
+            callback=self.load_measurement_data_dialog,
+        )
+        preferences_action = registry.add_action(
+            "file",
+            "show_settings",
+            "Preferences",
+            callback=lambda _checked=False: self.show_app_settings(),
+        )
+        preferences_action.setMenuRole(QtGui.QAction.MenuRole.PreferencesRole)
+        registry.add_action(
+            "file",
+            "propose_from_file",
+            "Inspect file",
+            callback=self.settings.get_lq("propose_from_file").file_browser,
         )
 
-        self.ui.action_show_settings.triggered.connect(
-            lambda _checked=False: self.show_app_settings()
+        console_action = registry.add_action(
+            "window",
+            "console",
+            "&Console ",
+            callback=self._show_console,
+            shortcut="Alt+C",
         )
-        self.ui.action_show_settings.setIcon(QtGui.QIcon(str(self.settings_icon_path)))
-        self.ui.action_docs.triggered.connect(
-            partial(self.launch_browser, url="https://www.scopefoundry.org/docs")
+        registry.add_separator("file")
+        registry.add_submenu_action(
+            "file",
+            "scopefoundry_tools",
+            "new_app",
+            "new app",
+            callback=partial(self.start_tools, "new app"),
         )
-        self.ui.action_about.triggered.connect(self.on_about)
-        # Refer to existing ui object:
-        self.menubar = self.ui.menuWindow
-        self.profile_ui.setup_menu(self.ui.menubar)
+        registry.add_submenu_action(
+            "file",
+            "scopefoundry_tools",
+            "new_hardware",
+            "new hardware",
+            callback=partial(self.start_tools, "new hardware"),
+        )
+        registry.add_submenu_action(
+            "file",
+            "scopefoundry_tools",
+            "new_measurement",
+            "new measurement",
+            callback=partial(self.start_tools, "new measurement"),
+        )
+        registry.add_submenu_action(
+            "file",
+            "scopefoundry_tools",
+            "publish_hardware",
+            "publish hardware",
+            callback=partial(self.start_tools, "publish HW on GitHub"),
+        )
 
-        self.ui.menuAdvanced.addAction(
-            "ScopeFoundry Tools",
-            partial(self.start_tools, "Project Management"),
+        registry.add_action(
+            "help",
+            "docs",
+            "ScopeFoundry Docs",
+            callback=partial(
+                self.launch_browser,
+                url="https://www.scopefoundry.org/docs",
+            ),
+            shortcut="Alt+F",
         )
-        self.ui.menuAdvanced.addAction("new app", partial(self.start_tools, "new app"))
-        self.ui.menuAdvanced.addAction(
-            "new hardware", partial(self.start_tools, "new hardware")
-        )
-        self.ui.menuAdvanced.addAction(
-            "new measurement", partial(self.start_tools, "new measurement")
-        )
-        self.ui.menuAdvanced.addAction(
-            "Edit saved components...",
-            lambda: self.show_app_settings("components"),
-        )
-        self.ui.menuAdvanced.addAction(
-            "publish hardware", partial(self.start_tools, "publish HW on GitHub")
+        registry.setup_help_docs(self.docs_path, self.settings)
+        registry.add_separator("help")
+        registry.add_action(
+            "help",
+            "about",
+            "About",
+            callback=self.on_about,
         )
 
-        if self.mdi:
-            self.ui.tab_action.triggered.connect(self.set_tab_mode)
-            self.ui.window_action.triggered.connect(self.set_subwindow_mode)
-            self.ui.cascade_action.triggered.connect(self.cascade_layout)
-            self.ui.tile_action.triggered.connect(self.tile_layout)
-            self.ui.action_load_window_positions.triggered.connect(
-                self.window_positions_load_dialog
-            )
-            self.ui.action_save_window_positions.triggered.connect(
-                self.window_positions_save_dialog
-            )
-            self.ui.action_load_all_measure_uis.setVisible(False)
-            self._add_view_mode_action()
-        else:
-            self.ui.tab_action.setVisible(False)
-            self.ui.window_action.setVisible(False)
-            self.ui.cascade_action.setVisible(False)
-            self.ui.tile_action.setVisible(False)
-            self.ui.action_load_window_positions.setVisible(False)
-            self.ui.action_save_window_positions.setVisible(False)
-            self.ui.action_load_all_measure_uis.triggered.connect(
-                self._load_all_measure_uis
-            )
+        self.profile_ui.setup_menu(self.menu_registry)
+        self._presentation.install_menu_actions()
+        self._presentation.setup_status_bar_buttons()
 
     def _post_setup_ui_quickaccess(self) -> None:
-        # check again if quickbar is defined.
-        if isinstance(self.quickbar, QtWidgets.QWidget):
-            self.ui.quickaccess_scrollArea.setVisible(True)
-            layout: QtWidgets.QVBoxLayout = self.ui.quickaccess_layout
-            if layout.isEmpty():
-                layout.addWidget(self.quickbar)
-        else:
-            self.ui.quickaccess_scrollArea.setVisible(False)
-        self.ui.quickaccess_layout.addWidget(self.favorites_widget.scroll_area)
-        if self.favorites_widget.has_items():
-            self.ui.quickaccess_scrollArea.setVisible(self.favorites_widget.has_items())
-        self._adjust_quickaccess_scroll_area_size_policies()
-
-        scroll_area = self.ui.quickaccess_scrollArea
-
-        def update_quickaccess_width():
-            """Update the width of quickaccess content to match viewport"""
-            if scroll_area.widget() is not None:
-                # Get the actual viewport width
-                viewport_width = scroll_area.viewport().width()
-
-                # Set the content widget size to match viewport exactly
-                scroll_area.widget().setFixedWidth(viewport_width)
-
-        # Override resize event
-        original_resize = scroll_area.resizeEvent
-
-        def quickaccess_resize_event(event):
-            original_resize(event)
-            update_quickaccess_width()
-
-        scroll_area.resizeEvent = quickaccess_resize_event
-
-        # Also connect to splitter moved signal
-        self.ui.col_splitter.splitterMoved.connect(update_quickaccess_width)
-
-        # Apply initial width fix
-        update_quickaccess_width()
-
-        self._install_proportional_subwin_scaling()
-
-    def _install_proportional_subwin_scaling(self) -> None:
-        """Scale subwindows with the MDI area when it is resized, e.g. by a splitter."""
-        app = self
-        mdi_area = self.ui.mdiArea
-        app._suppress_subwin_scaling = False
-
-        class _Filter(QtCore.QObject):
-            def eventFilter(self, obj, event):
-                if event.type() != QtCore.QEvent.Type.Resize:
-                    return False
-                old, new = event.oldSize(), event.size()
-                if (
-                    app._suppress_subwin_scaling
-                    or old.width() <= 0
-                    or old.height() <= 0
-                ):
-                    return False
-                if mdi_area.viewMode() != QtWidgets.QMdiArea.ViewMode.SubWindowView:
-                    return False
-                fx = new.width() / old.width()
-                fy = new.height() / old.height()
-                for sw in mdi_area.subWindowList():
-                    if sw.isMaximized() or sw.isMinimized() or sw.isFullScreen():
-                        continue
-                    g = sw.geometry()
-                    sw.setGeometry(
-                        round(g.x() * fx),
-                        round(g.y() * fy),
-                        max(round(g.width() * fx), 1),
-                        max(round(g.height() * fy), 1),
-                    )
-                return False
-
-        mdi_area._scale_filter = _Filter(mdi_area)
-        mdi_area.installEventFilter(mdi_area._scale_filter)
-
-    def _adjust_quickaccess_scroll_area_size_policies(self) -> None:
-        # Fix horizontal scrolling: ensure content widget width matches viewport width
-        scroll_area = self.ui.quickaccess_scrollArea
-
-        # Override problematic UI file settings
-        scroll_area.setHorizontalScrollBarPolicy(
-            QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-        scroll_area.setSizeAdjustPolicy(
-            QtWidgets.QAbstractScrollArea.SizeAdjustPolicy.AdjustIgnored
-        )
-        scroll_area.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Maximum,
-            QtWidgets.QSizePolicy.Policy.Preferred,
-        )
-
-        # Fix content widget size policy
-        if scroll_area.widget() is not None:
-            scroll_area.widget().setSizePolicy(
-                QtWidgets.QSizePolicy.Policy.Maximum,
-                QtWidgets.QSizePolicy.Policy.Preferred,
-            )
-
-    def _setup_ui_logo(self) -> None:
-        logo_icon = QtGui.QIcon(self.logo_path)
-        self.qtapp.setWindowIcon(logo_icon)
-        self.ui.setWindowIcon(logo_icon)
-        self.ui.setWindowTitle(self.name)
+        self._presentation.setup_quickaccess()
 
     def show(self) -> None:
         """Tells Qt to show the user interface"""
         if self._ui_only_call_unavailable("Showing the main window"):
             return
-        self.ui.show()
-
-    def set_subwindow_mode(self) -> None:
-        """Switches Multiple Document Interface to Subwindowed viewing mode."""
-        if self._ui_only_call_unavailable("Changing the UI view mode"):
-            return
-        self.ui.mdiArea.setViewMode(QtWidgets.QMdiArea.ViewMode.SubWindowView)
-        self._update_view_mode_action()
-
-    def set_tab_mode(self) -> None:
-        """Switches Multiple Document Interface to Tabbed viewing mode."""
-        if self._ui_only_call_unavailable("Changing the UI view mode"):
-            return
-        self.ui.mdiArea.setViewMode(QtWidgets.QMdiArea.ViewMode.TabbedView)
-        self._update_view_mode_action()
-
-    # figure spaces pad both labels to a similar width
-    _VIEW_MODE_LABELS = {
-        "subwindow": "\u29c9 Windows",
-        "tab": "\u25ad Tabs\u2007\u2007\u2007",
-    }
-
-    def _add_view_mode_action(self) -> None:
-        # QMenuBar only renders plain actions and menus, not widgets
-        action = QtGui.QAction(self.ui.menubar)
-        action.triggered.connect(self.toggle_view_mode)
-        self._view_mode_action = action
-        self.ui.menubar.addAction(action)
-        self._update_view_mode_action()
-
-    def _update_view_mode_action(self) -> None:
-        action = getattr(self, "_view_mode_action", None)
-        if action is None:
-            return
-        tabbed = self.ui.mdiArea.viewMode() == QtWidgets.QMdiArea.ViewMode.TabbedView
-        # label shows the current mode
-        action.setText(self._VIEW_MODE_LABELS["tab" if tabbed else "subwindow"])
-        action.setToolTip(
-            "Tabbed mode (click for subwindows)"
-            if tabbed
-            else "Subwindow mode (click for tabs)"
-        )
-
-    def toggle_view_mode(self) -> None:
-        if self.no_ui:
-            self._ui_only_call_unavailable("Changing the UI view mode")
-            return
-        if self.ui.mdiArea.viewMode() == QtWidgets.QMdiArea.ViewMode.TabbedView:
-            self.set_subwindow_mode()
-        else:
-            self.set_tab_mode()
-
-    def tile_layout(self) -> None:
-        """Tiles subwindows in user interface. Specifically in the Multi Document Interface."""
-        if self._ui_only_call_unavailable("Tiling UI windows"):
-            return
-        self.set_subwindow_mode()
-        self.ui.mdiArea.tileSubWindows()
-
-    def cascade_layout(self) -> None:
-        """Cascades subwindows in user interface. Specifically in the Multi Document Interface."""
-        if self._ui_only_call_unavailable("Cascading UI windows"):
-            return
-        self.set_subwindow_mode()
-        self.ui.mdiArea.cascadeSubWindows()
+        self._presentation.show()
 
     def bring_measure_ui_to_front(self, measure: MeasurementProtocol) -> None:
         if self._ui_only_call_unavailable("Showing a Measurement UI"):
@@ -1233,13 +1301,11 @@ class BaseMicroscopeApp(QtCore.QObject):
         ui = self._loaded_measure_uis.get(measure.name, None)
         if ui is None:
             return
-        if self.mdi:
-            self.bring_mdi_subwin_to_front(measure.subwin)
-        else:
-            ui.show()
+        panel_id = f"mm/{measure.name}"
+        self._presentation.show_panel(panel_id)
 
     def load_measure_ui(self, measure: MeasurementProtocol) -> QtWidgets.QWidget:
-        """Idempotently builds the ui (and, with mdi, its subwindow) of *measure*."""
+        """Idempotently builds the UI and adds it to the selected Panel Host."""
         if self._ui_only_call_unavailable("Loading a Measurement UI"):
             return None
         name = measure.name
@@ -1252,171 +1318,20 @@ class BaseMicroscopeApp(QtCore.QObject):
             else:
                 self._loaded_measure_uis[name] = measure.ui
                 measure.ui.setWindowTitle(name)
-                self._measure_menu_actions[name] = self.ui.menuWindow.addAction(
-                    name, measure.show_ui
-                )
 
         ui = self._loaded_measure_uis[name]
-        if ui is not None and self.mdi and measure.subwin is None:
-            measure.subwin = self.add_mdi_subwin(ui, name, measure.color)
-            win_state = self._pending_win_states.pop(name, None)
-            if win_state is not None:
-                self._restore_win_state(measure.subwin, win_state)
+        panel_id = f"mm/{name}"
+        if ui is not None and not self._presentation.panel_exists(panel_id):
+            measure.subwin = self._presentation.add_panel(
+                panel_id, name, ui, measure.color
+            )
         return ui
-
-    def bring_mdi_subwin_to_front(self, subwin: QtWidgets.QMdiSubWindow) -> None:
-        if self._ui_only_call_unavailable("Showing an MDI subwindow"):
-            return
-        view_mode = self.ui.mdiArea.viewMode()
-        if view_mode == QtWidgets.QMdiArea.ViewMode.SubWindowView:
-            subwin.showNormal()
-            subwin.raise_()
-        elif view_mode == QtWidgets.QMdiArea.ViewMode.TabbedView:
-            subwin.showMaximized()
-            subwin.raise_()
-
-    def add_mdi_subwin(
-        self, widget: QtWidgets.QWidget, name: str, color: QtGui.QColor = None
-    ) -> QtWidgets.QMdiSubWindow:
-        if self._ui_only_call_unavailable("Adding an MDI subwindow"):
-            return None
-        mdiArea: QtWidgets.QMdiArea = self.ui.mdiArea
-
-        scroll = QtWidgets.QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(widget)
-        scroll.setMinimumSize(0, 0)
-
-        subwin = mdiArea.addSubWindow(
-            scroll,
-            QtCore.Qt.WindowType.CustomizeWindowHint
-            | QtCore.Qt.WindowType.WindowTitleHint
-            | QtCore.Qt.WindowType.WindowMinMaxButtonsHint,
-        )
-        subwin.setMinimumSize(0, 0)
-        self._add_snap_actions(subwin)
-        ignore_on_close(subwin)
-        subwin.setWindowTitle(name)
-        subwin.setWindowIcon(widget.windowIcon())
-
-        # subwin.setParent(self.ui.mdiArea)
-        subwin.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.MinimumExpanding,
-            QtWidgets.QSizePolicy.Policy.MinimumExpanding,
-        )
-        subwin.show()
-        return subwin
-
-    def _add_snap_actions(self, subwin: QtWidgets.QMdiSubWindow) -> None:
-        """Overlay snap buttons on the top right of the subwindow title bar."""
-        PM_TITLE = QtWidgets.QStyle.PixelMetric.PM_TitleBarHeight
-
-        class _TallTitleStyle(QtWidgets.QProxyStyle):
-            def pixelMetric(self, metric, option=None, widget=None):
-                value = super().pixelMetric(metric, option, widget)
-                return round(value * 1.3) if metric == PM_TITLE else value
-
-        subwin._tall_title_style = _TallTitleStyle(subwin.style().objectName())
-        subwin.setStyle(subwin._tall_title_style)
-
-        # the title bar uses the subwindow font; keep the content font unchanged
-        content_font = subwin.font()
-        title_font = QtGui.QFont(content_font)
-        title_font.setPointSizeF(content_font.pointSizeF() * 1.3)
-        title_font.setBold(True)
-        subwin.setFont(title_font)
-        subwin.widget().setFont(content_font)
-
-        buttons = []
-        for text, tip, side in [
-            ("\u2b12", "Snap top half", "top"),
-            ("\u2b13", "Snap bottom half", "bottom"),
-            ("\u25e7", "Snap left half", "left"),
-            ("\u25e8", "Snap right half", "right"),
-        ]:
-            btn = QtWidgets.QToolButton(subwin)
-            btn.setText(text)
-            btn.setToolTip(tip)
-            btn.setAutoRaise(True)
-            glyph_font = QtGui.QFont(title_font)
-            if side == "left" or side == "right":
-                glyph_font.setPointSizeF(title_font.pointSizeF() * 1.6)
-            btn.setFont(glyph_font)
-            btn.clicked.connect(partial(self.snap_mdi_subwin, subwin, side))
-            buttons.append(btn)
-
-        def reposition():
-            if QtCore.QCoreApplication.closingDown():
-                return
-            style = subwin.style()
-            if style is None:
-                return
-            th = subwin.style().pixelMetric(
-                QtWidgets.QStyle.PixelMetric.PM_TitleBarHeight
-            )
-            size = round(th * 0.8)
-            # place the buttons left of the style's own min/max buttons
-            opt = QtWidgets.QStyleOptionTitleBar()
-            opt.initFrom(subwin)
-            opt.rect = QtCore.QRect(0, 0, subwin.width(), th)
-            opt.titleBarFlags = subwin.windowFlags()
-            opt.subControls = QtWidgets.QStyle.SubControl.SC_TitleBarMinButton
-            min_rect = subwin.style().subControlRect(
-                QtWidgets.QStyle.ComplexControl.CC_TitleBar,
-                opt,
-                QtWidgets.QStyle.SubControl.SC_TitleBarMinButton,
-                subwin,
-            )
-            right_edge = (
-                min_rect.left() if min_rect.isValid() else subwin.width() - 3 * th
-            )
-            widths = [size] * len(buttons)
-            x = right_edge - 8 - sum(widths)
-            visible = not subwin.isMaximized()
-            for btn, w in zip(buttons, widths):
-                btn.setGeometry(x, max((th - size) // 2, 0), w, size)
-                x += w
-                btn.setVisible(visible)
-                btn.raise_()
-
-        class _Filter(QtCore.QObject):
-            def eventFilter(self, obj, event):
-                if event.type() in (
-                    QtCore.QEvent.Type.Resize,
-                    QtCore.QEvent.Type.Show,
-                    QtCore.QEvent.Type.WindowStateChange,
-                ):
-                    reposition()
-                return False
-
-        subwin._snap_filter = _Filter(subwin)
-        subwin.installEventFilter(subwin._snap_filter)
-        reposition()
-
-    def snap_mdi_subwin(self, subwin: QtWidgets.QMdiSubWindow, side: str) -> None:
-        """Resize subwin to fill one half of the MDI area."""
-        if self._ui_only_call_unavailable("Snapping an MDI subwindow"):
-            return
-        area = self.ui.mdiArea.viewport().rect()
-        w, h = area.width(), area.height()
-        rects = {
-            "left": (0, 0, w // 2, h),
-            "right": (w // 2, 0, w - w // 2, h),
-            "top": (0, 0, w, h // 2),
-            "bottom": (0, h // 2, w, h - h // 2),
-        }
-        subwin.showNormal()
-        subwin.setGeometry(*rects[side])
-        subwin.raise_()
 
     def add_quickbar(self, widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
         if self._ui_only_call_unavailable("Adding a quickbar"):
             return None
-        self.ui.quickaccess_scrollArea.setVisible(True)
-        self.ui.quickaccess_scrollArea.show()
-        self.ui.quickaccess_layout.addWidget(widget)
         self.quickbar = widget
-        self._adjust_quickaccess_scroll_area_size_policies()
+        self._presentation.refresh_quickaccess()
         return self.quickbar
 
     def on_close(self) -> None:
@@ -1465,6 +1380,10 @@ class BaseMicroscopeApp(QtCore.QObject):
             hw.settings["hidden"] = initially_hidden
 
         self.hardware.add(hw.name, hw)
+        action_definition = f"Connect hw/{hw.name}"
+        self.status_actions[action_definition] = lambda hw=hw: (
+            hw.connected.update_value(True) if not hw.is_connected else None
+        )
 
         self.add_lq_collection_to_settings_path(hw.settings)
         signal = getattr(self, "hardware_added", None)
@@ -1483,6 +1402,7 @@ class BaseMicroscopeApp(QtCore.QObject):
             return
 
         hw = self.hardware[name]
+        self.status_actions.pop(f"Connect hw/{name}", None)
 
         if hw.is_connected:
             self.log.info(f"Disconnecting {name} before removal")
@@ -1568,11 +1488,7 @@ class BaseMicroscopeApp(QtCore.QObject):
         signal = getattr(self, "measurement_added", None)
         if signal is not None:
             signal.emit(measure)
-        if (
-            not getattr(self, "no_ui", False)
-            and self.mdi
-            and not measure.settings["hidden"]
-        ):
+        if not getattr(self, "no_ui", False) and not measure.settings["hidden"]:
             self.load_measure_ui(measure)
 
         return measure
@@ -1731,12 +1647,7 @@ class BaseMicroscopeApp(QtCore.QObject):
 
     def settings_select_file_dialog(self) -> str:
         """Open the standard settings file picker and return its selection."""
-        if self._ui_only_call_unavailable("Selecting a Settings file"):
-            return ""
-        fname, _selected_filter = QtWidgets.QFileDialog.getOpenFileName(
-            self.ui, "Open Settings file", "", "Settings File (*.ini *.h5)"
-        )
-        return fname
+        return self._presentation.settings_select_file()
 
     def settings_load_ini(
         self, fname: str, ignore_hw_connect: bool = False, show_report: bool = True
@@ -1820,20 +1731,17 @@ class BaseMicroscopeApp(QtCore.QObject):
         if self._ui_only_call_unavailable("Showing the Settings save dialog"):
             return
         fname, selectedFilter = QtWidgets.QFileDialog.getSaveFileName(
-            self.ui, "Save Settings file", "", "Settings File (*.ini)"
+            self._presentation.dialog_parent(),
+            "Save Settings file",
+            "",
+            "Settings File (*.ini)",
         )
         if fname:
             self.settings_save_ini(fname)
 
     def settings_load_dialog(self) -> str:
         """Select and load a settings file using the standard file picker."""
-        if self._ui_only_call_unavailable("Showing the Settings load dialog"):
-            return ""
-        fname = self.settings_select_file_dialog()
-        if not fname:
-            return ""
-        self.settings_load_file(fname)
-        return fname
+        return self._presentation.settings_load_dialog()
 
     def get_operation(self, path: str) -> Operation:
         parts = path.split("/")
@@ -1960,126 +1868,20 @@ class BaseMicroscopeApp(QtCore.QObject):
         )
         return self.settings.as_dict()
 
-    @staticmethod
-    def _restore_win_state(subwin: QtWidgets.QMdiSubWindow, win_state) -> None:
-        subwin.showNormal()
-        if win_state.get("fullscreen", False):
-            subwin.showFullScreen()
-        elif win_state.get("maximized", False):
-            subwin.showMaximized()
-        elif win_state.get("minimized", False):
-            subwin.showMinimized()
-        else:
-            subwin.setGeometry(*win_state["geometry"])
-
     def set_window_positions(
         self, positions: Dict[str, Any], adjust_main_window_size: bool = True
     ) -> None:
         if self._ui_only_call_unavailable("Restoring window positions"):
             return
-        restore_win_state = self._restore_win_state
-
-        if not self.mdi:
-            main_state = positions.get("main", {})
-            if main_state and adjust_main_window_size:
-                restore_win_state(self.ui, main_state)
-            return
-
-        self.set_subwindow_mode()
-        self._suppress_subwin_scaling = True
-        for name, win_state in positions.items():
-            if name == "view_mode":
-                continue
-            if name == "log":
-                restore_win_state(self.logging_subwin, win_state)
-            elif name == "console":
-                restore_win_state(self.console_subwin, win_state)
-            elif name == "main" and adjust_main_window_size:
-                restore_win_state(self.ui, win_state)
-                self.ui.col_splitter.setSizes(win_state["col_splitter_sizes"])
-            elif name.startswith("measurement/"):
-                mm_name = name.split("/")[-1]
-                if mm_name in self.measurements:
-                    M = self.measurements[mm_name]
-                    if M.subwin is None:
-                        # applied once the ui gets loaded
-                        self._pending_win_states[mm_name] = win_state
-                        continue
-                    restore_win_state(M.subwin, win_state)
-                    if M.settings["hidden"]:
-                        M.subwin.hide()
-
-        subwins = {
-            "log": self.logging_subwin,
-            "console": self.console_subwin,
-        }
-        for name in positions:
-            if name.startswith("measurement/"):
-                mm_name = name.split("/")[-1]
-                if mm_name in self.measurements:
-                    M = self.measurements[mm_name]
-                    if M.subwin and not M.settings["hidden"]:
-                        subwins[name] = M.subwin
-        z_ordered = sorted(
-            (n for n in subwins if "z" in positions[n]),
-            key=lambda n: positions[n]["z"],
+        self._presentation.restore_state(
+            positions,
+            adjust_main_window_size=adjust_main_window_size,
         )
-        for name in z_ordered:  # bottom to top
-            subwins[name].raise_()
-
-        if positions.get("view_mode") == "tab":
-            self.set_tab_mode()
-        else:
-            self.set_subwindow_mode()
-
-        # the active subwindow decides which tab is shown
-        if z_ordered:
-            self.ui.mdiArea.setActiveSubWindow(subwins[z_ordered[-1]])
-        self._suppress_subwin_scaling = False
 
     def get_window_positions(self) -> Dict[str, Any]:
         if self._ui_only_call_unavailable("Reading window positions"):
             return {}
-        positions = OrderedDict()
-        stacking = (
-            self.ui.mdiArea.subWindowList(QtWidgets.QMdiArea.WindowOrder.StackingOrder)
-            if self.mdi
-            else []
-        )
-
-        def qrect_to_tuple(qr):
-            return (qr.x(), qr.y(), qr.width(), qr.height())
-
-        def win_state_from_subwin(subwin: QtWidgets.QMdiSubWindow):
-            window_state = dict(
-                geometry=qrect_to_tuple(subwin.geometry()),
-                maximized=subwin.isMaximized(),
-                minimized=subwin.isMinimized(),
-                fullscreen=subwin.isFullScreen(),
-            )
-            if subwin in stacking:
-                window_state["z"] = stacking.index(subwin)
-            return window_state
-
-        positions["main"] = win_state_from_subwin(self.ui)
-        positions["main"]["col_splitter_sizes"] = self.ui.col_splitter.sizes()
-
-        if not self.mdi:
-            return positions
-
-        tabbed = self.ui.mdiArea.viewMode() == QtWidgets.QMdiArea.ViewMode.TabbedView
-        positions["view_mode"] = "tab" if tabbed else "subwindow"
-
-        positions["log"] = win_state_from_subwin(self.logging_subwin)
-        positions["console"] = win_state_from_subwin(self.console_subwin)
-
-        for name, M in self.measurements.items():
-            if M.subwin is not None:
-                positions[f"measurement/{name}"] = win_state_from_subwin(M.subwin)
-            elif name in self._pending_win_states:
-                positions[f"measurement/{name}"] = self._pending_win_states[name]
-
-        return positions
+        return self._presentation.capture_state()
 
     def save_window_positions_json(self, fname: str) -> None:
         if self._ui_only_call_unavailable("Saving window positions"):
@@ -2109,34 +1911,15 @@ class BaseMicroscopeApp(QtCore.QObject):
         self.set_window_positions(positions, adjust_main_window_size)
 
     def window_positions_load_dialog(self) -> None:
-        if self._ui_only_call_unavailable("Selecting a window-position file"):
-            return
-        fname, selectedFilter = QtWidgets.QFileDialog.getOpenFileName(
-            self.ui, "Open Window Position file", "", "position File (*.json)"
-        )
-        self.load_window_positions_json(fname, adjust_main_window_size=True)
+        self._presentation.window_positions_load_dialog()
 
     def window_positions_save_dialog(self) -> None:
         """Opens a save as ini dialogue in the app user interface."""
-        if self._ui_only_call_unavailable("Saving a window-position file"):
-            return
-        fname, selectedFilter = QtWidgets.QFileDialog.getSaveFileName(
-            self.ui, "Save Window Position file", "", "position File (*.json)"
-        )
-        if fname:
-            self.save_window_positions_json(fname)
+        self._presentation.window_positions_save_dialog()
 
     def load_measurement_data_dialog(self) -> None:
         """Opens a load measurement data dialogue in the app user interface"""
-        if self._ui_only_call_unavailable("Selecting measurement data"):
-            return
-        fname, selectedFilter = QtWidgets.QFileDialog.getOpenFileName(
-            self.ui,
-            "Open Measurement Data file",
-            "",
-            "Measurement Data File (*.h5)",
-        )
-        self.load_measurement_data(fname)
+        self._presentation.load_measurement_data_dialog()
 
     def generate_data_path(
         self, measurement: MeasurementProtocol, ext: str, t: float = None
@@ -2167,21 +1950,7 @@ class BaseMicroscopeApp(QtCore.QObject):
         QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
 
     def on_about(self) -> None:
-        if self._ui_only_call_unavailable("Showing About ScopeFoundry"):
-            return
-        with open(self.this_path / "README.md") as f:
-            markdown = f.read().replace(
-                "ScopeFoundry", f"ScopeFoundry ({get_scopefoundry_version()})", 1
-            )
-
-        readme = QtWidgets.QTextEdit()
-        readme.setMarkdown(markdown)
-
-        dialog = QtWidgets.QDialog()
-        layout = QtWidgets.QVBoxLayout()
-        layout.addWidget(readme)
-        dialog.setLayout(layout)
-        dialog.exec_()
+        self._presentation.on_about()
 
     def on_drag_on_app_widget(self, event: QtGui.QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():
@@ -2223,7 +1992,7 @@ class BaseMicroscopeApp(QtCore.QObject):
 
             if not mm_name in self.measurements:
                 QtWidgets.QMessageBox.warning(
-                    self.ui,
+                    self._presentation.dialog_parent(),
                     f"Cannot load data for measurement data",
                     f"your app does not have a measurement {mm_name} required to load {fname}",
                     buttons=QtWidgets.QMessageBox.StandardButton.Ok,
@@ -2242,107 +2011,7 @@ class BaseMicroscopeApp(QtCore.QObject):
         self.bring_measure_ui_to_front(measure)
 
     def show_app_settings(self, tab: Optional[str] = None) -> None:
-        if self._ui_only_call_unavailable("Showing Application Preferences"):
-            return
-        if hasattr(self, "recommendations_ui"):
-            self.recommendations_ui.application.refresh_lightweight()
-            self.recommendations_ui.update_preferences_indicator()
-            self.recommendations_ui.start_update_probe()
-        if not hasattr(self, "_app_settings_widget"):
-
-            app_widget = new_widget(self)
-            app_widget.setAcceptDrops(True)
-            app_widget.dragEnterEvent = self.on_drag_on_app_widget
-            app_widget.dropEvent = self.on_drop_on_app_widget
-            app_widget.setObjectName("app_settings")
-
-            save_btn = QtWidgets.QPushButton("save ...")
-            save_btn.clicked.connect(self.settings_save_dialog)
-            load_btn = QtWidgets.QPushButton("load ...")
-            load_btn.clicked.connect(self.settings_load_dialog)
-            hlayout = QtWidgets.QHBoxLayout()
-            hlayout.addWidget(save_btn)
-            hlayout.addWidget(load_btn)
-
-            widget = self._app_settings_widget = QtWidgets.QWidget()
-            widget.setSizePolicy(
-                QtWidgets.QSizePolicy.Policy.MinimumExpanding,
-                QtWidgets.QSizePolicy.Policy.MinimumExpanding,
-            )
-            widget.setWindowTitle("Preferences")
-            widget.setWindowIcon(QtGui.QIcon(str(self.settings_icon_path)))
-            layout = QtWidgets.QVBoxLayout(widget)
-
-            preferences_layout = QtWidgets.QHBoxLayout()
-            preferences_layout.setContentsMargins(0, 0, 0, 0)
-
-            preference_list = self._app_preferences_list = QtWidgets.QListWidget()
-            preference_list.setSelectionMode(
-                QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
-            )
-            preference_list.setMaximumWidth(220)
-            preference_list.setMinimumWidth(180)
-
-            preference_stack = self._app_preferences_stack = QtWidgets.QStackedWidget()
-            preference_list.currentRowChanged.connect(preference_stack.setCurrentIndex)
-
-            app_tab = QtWidgets.QWidget()
-            app_layout = QtWidgets.QVBoxLayout(app_tab)
-            app_layout.addWidget(app_widget)
-            app_layout.addLayout(hlayout)
-            app_layout.addStretch(1)
-            preference_list.addItem("App settings")
-            preference_stack.addWidget(app_tab)
-
-            preference_list.addItem("Project")
-            preference_stack.addWidget(
-                self.recommendations_ui.new_project_preferences_widget()
-            )
-
-            file_loading_tab = QtWidgets.QWidget()
-            file_loading_layout = QtWidgets.QVBoxLayout(file_loading_tab)
-            file_loading_layout.addWidget(self.configuration_handler.new_widget())
-            file_loading_layout.addWidget(
-                self.configuration_handler.new_setting_mappings_widget()
-            )
-            preference_list.addItem("File loading")
-            preference_stack.addWidget(file_loading_tab)
-
-            components_tab = QtWidgets.QWidget()
-            components_layout = QtWidgets.QVBoxLayout(components_tab)
-            from .component_picker import ComponentPicker
-
-            component_picker = ComponentPicker(self.dynamic_components)
-            components_layout.addWidget(component_picker)
-            preference_list.addItem("Add or remove components")
-            preference_stack.addWidget(components_tab)
-
-            preference_list.addItem("Profiles")
-            preference_stack.addWidget(self.profile_ui.new_preferences_widget())
-
-            preference_list.addItem("Recommendations")
-            preference_stack.addWidget(
-                self.recommendations_ui.new_recommendations_preferences_widget()
-            )
-
-            preferences_layout.addWidget(preference_list)
-            preferences_layout.addWidget(preference_stack, 1)
-            layout.addLayout(preferences_layout)
-            preference_list.setCurrentRow(0)
-
-        if tab == "project":
-            self._app_preferences_list.setCurrentRow(1)
-        elif tab == "file-loading":
-            self._app_preferences_list.setCurrentRow(2)
-        elif tab == "components":
-            self._app_preferences_list.setCurrentRow(3)
-        elif tab == "profiles":
-            self._app_preferences_list.setCurrentRow(4)
-        elif tab == "recommendations":
-            self._app_preferences_list.setCurrentRow(5)
-            self.recommendations_ui.refresh_recommendations_preferences()
-
-        self._app_settings_widget.show()
+        self._presentation.show_app_settings(tab)
 
     def start_tools(self, page: str = "Welcome") -> None:
         project_folder = None
@@ -2377,12 +2046,3 @@ class BaseMicroscopeApp(QtCore.QObject):
             close_fds=True,
             start_new_session=True,
         )
-
-    def _add_docs_to_help_menu(self):
-        cmenu = self.ui.menuHelp
-        init_docs_path(self.docs_path, self.settings)
-        pairs = itemize_launchers(self.docs_path, self.launch_browser)
-        if pairs:
-            cmenu.addSeparator()
-            for name, func in pairs:
-                cmenu.addAction(name, func)

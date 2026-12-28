@@ -6,6 +6,17 @@ from ScopeFoundry.base_app.logging_handlers import StatusBarHandler
 
 
 def close_app_widgets(app):
+    cleanup_resources = getattr(app, "_cleanup_resources", None)
+    if callable(cleanup_resources):
+        try:
+            cleanup_resources()
+        except RuntimeError as error:
+            if "wrapped C/C++ object" not in str(error) or "has been deleted" not in str(
+                error
+            ):
+                raise
+        return
+
     root_logger = logging.getLogger()
     logging_widget = getattr(app, "logging_widget", None)
     html_handlers = [
@@ -39,6 +50,10 @@ def close_app_widgets(app):
             ):
                 logger.removeHandler(handler)
                 handler.close()
+    for handler in list(root_logger.handlers):
+        if isinstance(handler, StatusBarHandler):
+            root_logger.removeHandler(handler)
+            handler.close()
 
     widgets = [
         widget

@@ -49,7 +49,9 @@ class _CompactViewFilter(QtCore.QObject):
 
     def _find_subwin(self):
         w = self._ui.parentWidget()
-        while w is not None and not isinstance(w, QtWidgets.QMdiSubWindow):
+        while w is not None and not isinstance(
+            w, (QtWidgets.QMdiSubWindow, QtWidgets.QDockWidget)
+        ):
             w = w.parentWidget()
         return w
 
@@ -57,9 +59,10 @@ class _CompactViewFilter(QtCore.QObject):
         w = self._find_subwin()
         if w is not self._subwin and w is not None:
             self._subwin = w
-            w.windowStateChanged.connect(lambda *_: self.update())
+            if hasattr(w, "windowStateChanged"):
+                w.windowStateChanged.connect(lambda *_: self.update())
         expanded = (w or self._ui.window()).isMaximized()
-        if w is not None and w.mdiArea() is not None:
+        if isinstance(w, QtWidgets.QMdiSubWindow) and w.mdiArea() is not None:
             tabbed = QtWidgets.QMdiArea.ViewMode.TabbedView
             expanded = expanded or w.mdiArea().viewMode() == tabbed
         compact = not expanded
@@ -967,7 +970,12 @@ class SweepNDBase(Measurement):
         self._compact_start_btn = self.new_start_stop_button()
         self._expand_btn = QtWidgets.QPushButton("Expand")
         self._expand_btn.setFixedWidth(100)
-        self._expand_btn.clicked.connect(self.app.toggle_view_mode)
+        toggle_view_mode = getattr(
+            self.app._presentation,
+            "toggle_view_mode",
+            lambda: None,
+        )
+        self._expand_btn.clicked.connect(toggle_view_mode)
 
         self._compact_layout.addWidget(self._compact_start_btn)
         self._compact_layout.addWidget(self._expand_btn)

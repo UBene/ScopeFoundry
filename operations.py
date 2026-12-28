@@ -3,8 +3,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ScopeFoundry.dynamical_widgets.tools import Tools
-from ScopeFoundry.helper_funcs import filter_with_patterns
+from .dynamical_widgets.tools import Tools
+from .helper_funcs import filter_with_patterns
 
 
 class OperationsQObject(QtCore.QObject):
@@ -69,9 +69,21 @@ class Operations:
             or operation.name in self._shortcuts
         ):
             return
-        shortcut = QtWidgets.QShortcut(
-            QtGui.QKeySequence(operation.keyboard_shortcut), self._shortcut_parent
+        operation_sequence = QtGui.QKeySequence(operation.keyboard_shortcut)
+        operation_sequence_text = operation_sequence.toString(
+            QtGui.QKeySequence.SequenceFormat.PortableText
         )
+        for action in self._shortcut_parent.findChildren(QtGui.QAction):
+            action_sequence = action.shortcut()
+            if (
+                not action_sequence.isEmpty()
+                and action_sequence.toString(
+                    QtGui.QKeySequence.SequenceFormat.PortableText
+                )
+                == operation_sequence_text
+            ):
+                return
+        shortcut = QtWidgets.QShortcut(operation_sequence, self._shortcut_parent)
         shortcut.setContext(QtCore.Qt.ApplicationShortcut)
         shortcut.activated.connect(lambda f=operation.func: f())
         self._shortcuts[operation.name] = shortcut

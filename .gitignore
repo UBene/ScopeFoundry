@@ -1,10 +1,10 @@
 __pycache__/
+.vscode/
 .project
 .pydevproject
 tools/tools_defaults.ini
 ScopeFoundry.egg-info
 **/__**.md
-**/__place**.md
 **/*profiles/history/
 **/*.scopefoundry
 !tools/templates/_bare_app.scopefoundry

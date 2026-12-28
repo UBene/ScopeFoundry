@@ -44,6 +44,7 @@ def new_console_widget(self, kernel=None):
         console_widget = pyqtgraph.console.ConsoleWidget(
             namespace={"app": self, "pg": pg, "np": np}, text="ScopeFoundry Console"
         )
+        console_widget._scopefoundry_owns_kernel = False
     elif CONSOLE_TYPE == "qtconsole":
 
         if kernel is None:
@@ -57,6 +58,7 @@ def new_console_widget(self, kernel=None):
                 app = qtconsole.qtconsoleapp.JupyterQtConsoleApp()
                 console_widget = app.new_frontend_connection(conn_file)
                 console_widget.setWindowTitle("ScopeFoundry IPython Console")
+                console_widget._scopefoundry_owns_kernel = False
             except:  # make your own new in-process kernel
                 # https://github.com/ipython/ipython-in-depth/blob/master/examples/Embedding/inprocess_qtconsole.py
                 kernel_manager = QtInProcessKernelManager()
@@ -79,13 +81,49 @@ def new_console_widget(self, kernel=None):
                 console_widget.setWindowTitle("ScopeFoundry IPython Console")
                 console_widget.kernel_manager = kernel_manager
                 console_widget.kernel_client = kernel_client
+                console_widget._scopefoundry_owns_kernel = True
         else:
             import qtconsole.qtconsoleapp
 
             app = qtconsole.qtconsoleapp.JupyterQtConsoleApp()
             console_widget = app.new_frontend_connection(kernel.get_connection_file())
             console_widget.setWindowTitle("ScopeFoundry IPython Console")
+            console_widget._scopefoundry_owns_kernel = False
     else:
         raise ValueError("CONSOLE_TYPE undefined")
 
     return console_widget
+
+
+def shutdown_console_widget(console_widget):
+    """Stop a console frontend without shutting down an externally owned kernel."""
+    client = getattr(console_widget, "kernel_client", None)
+    manager = getattr(console_widget, "kernel_manager", None)
+    owns_kernel = getattr(console_widget, "_scopefoundry_owns_kernel", False)
+
+    first_error = None
+    if client is not None:
+        try:
+            client.stop_channels()
+        except Exception as error:
+            first_error = error
+
+    if owns_kernel and manager is not None:
+        kernel = getattr(manager, "kernel", None)
+        shell = getattr(kernel, "shell", None)
+        user_ns = getattr(shell, "user_ns", None)
+        if user_ns is not None:
+            user_ns.pop("app", None)
+        try:
+            manager.shutdown_kernel()
+        except Exception as error:
+            if first_error is None:
+                first_error = error
+
+    if client is not None:
+        console_widget.kernel_client = None
+    if manager is not None:
+        console_widget.kernel_manager = None
+
+    if first_error is not None:
+        raise first_error

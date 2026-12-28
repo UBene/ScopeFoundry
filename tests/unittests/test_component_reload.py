@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 from ScopeFoundry.base_app.base_microscope_app import BaseMicroscopeApp
 from ScopeFoundry.base_app.component_reload import stop
 from ScopeFoundry.component_collection import ComponentCollection
+from ScopeFoundry.presentations import Presentation
 from ScopeFoundry.helper_funcs import OrderedAttrDict
 
 
@@ -154,6 +155,7 @@ class ReloadAppTests(unittest.TestCase):
         app = SimpleNamespace(
             hardware=ComponentCollection(),
             add_lq_collection_to_settings_path=lambda _settings: None,
+            status_actions={},
         )
         app.hardware.add("test_hw", object())
         app.hardware.tombstone("test_hw")
@@ -176,11 +178,12 @@ class ReloadAppTests(unittest.TestCase):
     def test_add_measurement_replaces_placeholder_without_duplicate_error(self):
         app = SimpleNamespace(
             measurements=ComponentCollection(),
-            mdi=False,
+            presentation=Presentation.DETACHED,
             ui=SimpleNamespace(),
             set_measurement_connection_visibility=lambda _measure, _hardware: None,
             add_lq_collection_to_settings_path=lambda _settings: None,
             _on_measure_hidden_changed=lambda _measure, _hidden: None,
+            load_measure_ui=Mock(),
         )
         app.measurements.add("test_measure", object())
         app.measurements.tombstone("test_measure")
@@ -201,6 +204,7 @@ class ReloadAppTests(unittest.TestCase):
 
         self.assertIs(result, replacement)
         self.assertIs(app.measurements["test_measure"], replacement)
+        app.load_measure_ui.assert_called_once_with(replacement)
 
 
 if __name__ == "__main__":

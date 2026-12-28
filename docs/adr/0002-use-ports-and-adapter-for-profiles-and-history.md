@@ -2,7 +2,7 @@
 
 **Status:** Implemented
 
-Profiles and State History use Ports and Adapters (Hexagonal Architecture). Core managers own decisions and behavior; stores own persistence; Qt UI classes own presentation. `BaseApp` and `BaseMicroscopeApp` remain the source of truth for INI, HDF5, and window-position operations.
+Profiles and State History use Ports and Adapters (Hexagonal Architecture). Core managers own decisions and behavior; stores own persistence; Qt UI classes own presentation. `BaseApp` and `BaseMicroscopeApp` remain public compatibility facades and coordinate INI and HDF5 file operations. Presentation-specific window layout interpretation belongs to the selected Presentation Host; `BaseMicroscopeApp` delegates capture and restoration to that Host.
 
 `ProfileManager` owns Profile selection, startup selection, metadata, migration, create/update/load/delete behavior, and atomic persistence. `ProfileStore` stages Profile files, while `ProfileUI` owns Qt menus, dialogs, editors, and presentation. Duplicate names are rejected. Deleting the startup Profile selects the next Profile or creates `start_up`. Window-layout failures do not alter or warn after settings load successfully.
 
