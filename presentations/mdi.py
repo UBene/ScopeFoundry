@@ -44,8 +44,7 @@ class MdiPresentationShell(PresentationShell):
         return ()
 
     def setup_ui(self) -> None:
-        if self.host is not None:
-            self.host.setup_ui()
+        pass
 
     def teardown_ui(self) -> None:
         if self.host is not None:
@@ -113,7 +112,6 @@ class MdiPresentationShell(PresentationShell):
         app._connect_component_ui_signals()
         app.menu_registry = MenuRegistry(app)
         app._setup_ui_menu_bar()
-        app.setup_ui()
         app._register_operation_shortcuts()
         app._post_setup_ui_quickaccess()
         self.setup_logo()

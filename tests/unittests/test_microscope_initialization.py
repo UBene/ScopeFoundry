@@ -1016,7 +1016,10 @@ class MicroscopeInitializationTest(unittest.TestCase):
     def test_component_setup_runs_after_ui_and_populates_tree_and_figure(self):
         app = self._build_app()
 
-        self.assertEqual(app.setup_ui_saw_components, ((), ()))
+        self.assertEqual(
+            app.setup_ui_saw_components,
+            ((), ("figure_measurement",)),
+        )
         tree_components = [
             app.mm_tree.topLevelItem(index).obj
             for index in range(app.mm_tree.topLevelItemCount())

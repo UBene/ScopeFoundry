@@ -282,6 +282,7 @@ class BaseMicroscopeApp(QtCore.QObject):
                 self.profile_ui.initialize_startup_profile()
                 if getattr(self, "_presentation", None) is not None:
                     self._presentation.hide_initial_auxiliary_panels()
+                self.setup_ui()
             if os.environ.pop("SCOPEFOUNDRY_RESTART", ""):
                 entries = self.state_history.entry_paths()
                 if entries:
@@ -707,7 +708,7 @@ class BaseMicroscopeApp(QtCore.QObject):
         pass
 
     def setup_ui(self) -> None:
-        """Optional override to set up UI elements before Components are added."""
+        """Optional override to set up UI elements after Components are added."""
         pass
 
     def add_setting_path(self, lq: LoggedQuantity) -> None:

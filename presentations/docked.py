@@ -18,9 +18,6 @@ class DockedPresentation(PresentationHost):
     def initialize_ui(self) -> None:
         self._mdi.initialize_ui()
 
-    def setup_ui(self) -> None:
-        self._mdi.setup_ui()
-
     def teardown_ui(self) -> None:
         self._mdi.teardown_ui()
 

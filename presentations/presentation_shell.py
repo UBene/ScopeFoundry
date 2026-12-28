@@ -45,10 +45,6 @@ class PresentationShell(ABC):
             widget.setGeometry(available)
 
     @abstractmethod
-    def setup_ui(self) -> None:
-        pass
-
-    @abstractmethod
     def teardown_ui(self) -> None:
         pass
 
