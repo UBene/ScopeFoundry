@@ -230,9 +230,13 @@ class LoggedQuantity(QtCore.QObject):
                 new_val=val, update_hardware=False, send_signal=send_signal
             )
         else:
-            self.log.warning(
+            message = (
                 f"{self.path} read_from_hardware called when not connected to hardware"
             )
+            parts = self.path.split("/", 2)
+            if len(parts) >= 3 and parts[0] == "hw":
+                message += f" --> Connect hw/{parts[1]}"
+            self.log.warning(message)
         return self.val
 
     def write_to_hardware(self, reread_hardware=None):
@@ -562,8 +566,8 @@ class LoggedQuantity(QtCore.QObject):
             int_overflow = vmin != self.vmin or vmax != self.vmax
 
             if int_overflow:
-                self.log.info(
-                    f"WARNING in using QSlider with {self.path}: Consider narrowing the range with vmin, vmax"
+                self.log.warning(
+                    f"QSlider with {self.path}: Consider narrowing the range with vmin, vmax"
                 )
 
             if self.dtype == int and not int_overflow:
@@ -922,8 +926,8 @@ class LoggedQuantity(QtCore.QObject):
             int_overflow = vmin != self.vmin or vmax != self.vmax
 
             if int_overflow:
-                self.log.info(
-                    f"WARNING in using QSlider with {self.path}: Consider narrowing the range with vmin, vmax"
+                self.log.warning(
+                    f"QSlider with {self.path}: Consider narrowing the range with vmin, vmax"
                 )
 
             if self.dtype == int and not int_overflow:
