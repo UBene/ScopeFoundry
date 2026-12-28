@@ -19,6 +19,7 @@ class FavoritesWidget:
         self._operations = []
         self._lq_paths_list = []
         self._lq_path_groups = {}
+        self._profile_names = []
 
         self.main_widget = QtWidgets.QWidget()
 
@@ -30,8 +31,18 @@ class FavoritesWidget:
         self.scroll_area = QtWidgets.QScrollArea()
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setWidget(self.main_widget)
-        self.scroll_area.setMinimumWidth(280)
+        self.scroll_area.setMinimumWidth(0)
         self.scroll_area.setContentsMargins(0, 0, 0, 0)
+        self.scroll_area.setSizePolicy(
+            QtWidgets.QSizePolicy.Ignored,
+            QtWidgets.QSizePolicy.Preferred,
+        )
+        self.main_widget.setMinimumWidth(0)
+        self.main_widget.setMaximumWidth(16777215)
+        self.main_widget.setSizePolicy(
+            QtWidgets.QSizePolicy.Ignored,
+            QtWidgets.QSizePolicy.Preferred,
+        )
 
     def refresh_widgets(self):
         while self.layout.count():
@@ -39,6 +50,12 @@ class FavoritesWidget:
 
         for name in sorted(self._widgets.keys()):
             widget = self._widgets[name]
+            widget.setMinimumWidth(0)
+            widget.setMaximumWidth(16777215)
+            widget.setSizePolicy(
+                QtWidgets.QSizePolicy.Ignored,
+                QtWidgets.QSizePolicy.Preferred,
+            )
             self.layout.addWidget(widget)
 
         self.layout.addSpacerItem(
@@ -48,9 +65,13 @@ class FavoritesWidget:
         )
 
         self.scroll_area.setVisible(self.has_items())
-        self.app.ui.quickaccess_scrollArea.setVisible(
-            self.has_items() or self.app.quickbar is not None
+        scroll_area = self.app._presentation.named_widget(
+            "quickaccess_scrollArea"
         )
+        if scroll_area is not None:
+            scroll_area.setVisible(
+                self.has_items() or self.app.quickbar is not None
+            )
         self.layout.addStretch()
 
     def add_lq_paths(self, lq_paths: list):
@@ -144,8 +165,66 @@ class FavoritesWidget:
 
     def has_items(self):
         return (
-            bool(self._operations) or bool(self._lq_paths) or bool(self._lq_paths_list)
+            bool(self._operations)
+            or bool(self._lq_paths)
+            or bool(self._lq_paths_list)
+            or bool(self._profile_names)
         )
+
+    @staticmethod
+    def _make_responsive(widget):
+        widget.setMinimumWidth(0)
+        widget.setMaximumWidth(16777215)
+        widget.setSizePolicy(
+            QtWidgets.QSizePolicy.Ignored,
+            QtWidgets.QSizePolicy.Preferred,
+        )
+        return widget
+
+    def refresh_profile_favorites(self, profile_names):
+        for profile_name in list(self._profile_names):
+            if profile_name not in profile_names:
+                self.remove_profile(profile_name)
+
+        for profile_name in profile_names:
+            if profile_name in self._profile_names:
+                continue
+            self._profile_names.append(profile_name)
+            key = f"profile:{profile_name}"
+            self._widgets[key] = self.new_profile_widget(profile_name)
+
+        self.refresh_widgets()
+
+    def remove_profile(self, profile_name):
+        if profile_name not in self._profile_names:
+            return
+        self._profile_names.remove(profile_name)
+        widget = self._widgets.pop(f"profile:{profile_name}", None)
+        if widget is not None:
+            widget.setVisible(False)
+            widget.deleteLater()
+        self.refresh_widgets()
+
+    @property
+    def profile_names(self):
+        return list(self._profile_names)
+
+    def new_profile_widget(self, profile_name):
+        button = QtWidgets.QPushButton(profile_name)
+        button.setToolTip(f"Load profile '{profile_name}'")
+        button.clicked.connect(
+            partial(self.app.profile_ui.load_profile, profile_name)
+        )
+        widget = QtWidgets.QWidget()
+        layout = QtWidgets.QHBoxLayout(widget)
+        layout.setContentsMargins(2, 1, 2, 1)
+        layout.setSpacing(4)
+
+        label = QtWidgets.QLabel("Profile")
+        label.setStyleSheet("font-style: italic;")
+        layout.addWidget(label)
+        layout.addWidget(self._make_responsive(button), 1)
+        return widget
 
     def new_remove_btn(self, lq_path):
         btn = QtWidgets.QPushButton()
@@ -169,10 +248,12 @@ class FavoritesWidget:
             *lq_path.lstrip("mm/").lstrip("hw/").split("/")
         )
         label = QtWidgets.QLabel(text)
+        label.setWordWrap(True)
         # label.setStyleSheet("font-weight: bold;")
 
-        layout.addWidget(label)
-        layout.addWidget(self.app.get_lq(lq_path).new_default_widget())
+        layout.addWidget(label, 1)
+        lq_widget = self.app.get_lq(lq_path).new_default_widget()
+        layout.addWidget(self._make_responsive(lq_widget), 2)
         return widget
 
     def new_lq_paths_list(self, paths_list: list):
@@ -187,7 +268,8 @@ class FavoritesWidget:
         layout.addWidget(btn)
         layout.addWidget(QtWidgets.QLabel(label_text))
         for element in paths_list[1:]:
-            layout.addWidget(self.app.get_lq(element).new_default_widget())
+            lq_widget = self.app.get_lq(element).new_default_widget()
+            layout.addWidget(self._make_responsive(lq_widget), 1)
         return widget
 
     def new_operation_widget(self, operation_path: str):
@@ -199,7 +281,8 @@ class FavoritesWidget:
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         layout.addWidget(btn)
-        layout.addWidget(self.app.get_operation(operation_path).new_button())
+        operation_button = self.app.get_operation(operation_path).new_button()
+        layout.addWidget(self._make_responsive(operation_button), 1)
         return widget
 
     def load(self, fname: str):
