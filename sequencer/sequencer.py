@@ -269,12 +269,12 @@ class Sequencer(Measurement):
             self.item_list.add(item)
         success = link_iteration_items(self.item_list)
         if not success:
-            print("invalid list")
+            self.log.critical("invalid list")
 
     def on_run_item(self) -> Tuple[BaseItem, Union[None, BaseItem]]:
         item = self.item_list.get_current_item()
         if item.item_type == "measurement":
-            print("WARNING running individually measurement not supported")
+            self.log.warning("running individually measurement not supported")
             return (item, None)
         return (item, self.item_list.get_current_item().visit())
 
@@ -291,7 +291,7 @@ class Sequencer(Measurement):
     def run(self):
         success = link_iteration_items(self.item_list)
         if not success:
-            print("invalid list")
+            self.log.critical("invalid list")
 
         N = self.item_list.count()
         for i in range(N):
@@ -332,9 +332,11 @@ class Sequencer(Measurement):
             item.setSelected(item == self.current_item)
 
     def shutdown(self):
+        self.log.warning("System shutdown called")
         os.system("shutdown /s /f /t 1")
 
     def restart(self):
+        self.log.warning("System restart called")
         os.system("restart /r /f /t 1")
 
 
