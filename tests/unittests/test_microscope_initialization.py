@@ -523,6 +523,18 @@ class MicroscopeInitializationTest(unittest.TestCase):
             app.status_actions,
         )
 
+    def test_measurement_tree_presenter_controls_show_ui_button_visibility(self):
+        app = self._build_app()
+        app.load_measure_ui(app.measurement)
+        manager = app.measurement_tree_presenter.get(app.measurement)
+
+        self.assertIsNotNone(manager)
+        self.assertIsNotNone(manager.show_ui_button)
+        app.measurement_tree_presenter.set_ui_available(app.measurement, False)
+        self.assertTrue(manager.show_ui_button.isHidden())
+        app.measurement_tree_presenter.set_ui_available(app.measurement, True)
+        self.assertFalse(manager.show_ui_button.isHidden())
+
     def test_status_bar_buttons_link_view_actions_and_toggle_columns(self):
         app = self._build_app()
         self.assertFalse(hasattr(app, "add_component_button"))

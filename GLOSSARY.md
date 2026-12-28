@@ -102,6 +102,14 @@ A presentation-independent user-interface view displayed by a **Presentation**.
 A Panel may display a Component view, the console, logs, or another framework-owned
 view. MDI Presentation may represent a Panel as a subwindow or tab.
 
+**Component Tree Presenter**
+The presentation owned view of live Hardware and Measurement Components in the
+Application tree, including component row lifecycle and removal.
+
+**Widget View Presenter**
+The presentation owned synchronization of a created Qt view with a Logged
+Quantity collection or Operation collection, including dynamic widget cleanup.
+
 **Status-bar Logging**
 The latest qualifying log record displayed on the main Application status bar.
 

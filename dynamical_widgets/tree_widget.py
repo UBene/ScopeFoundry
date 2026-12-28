@@ -14,7 +14,6 @@ class SubtreeAbleObj(Protocol):
     name: str
     settings: LQCollection
     operations: Operations
-    _subtree_managers_: List
 
     def on_new_subtree(self, subtree): ...  # optional
 
@@ -169,8 +168,14 @@ def new_tree_widget(
         partial(on_right_click, tree=tree_widget)
     )
 
+    presenter = ComponentTreePresenter(
+        tree_widget,
+        include=include,
+        exclude=exclude,
+    )
     for index, obj in enumerate(objs):
-        SubtreeManager(tree_widget, obj, include, exclude, index=index)
+        presenter.add(obj, index=index)
+    tree_widget.component_presenter = presenter
 
     return tree_widget
 
@@ -214,6 +219,9 @@ class SubtreeManager:
 
         self.settings_items = {}
         self.operation_items = {}
+        self.progress_bar = None
+        self.show_ui_button = None
+        self.start_stop_button = None
 
         self.header_item = SFQTreeWidgetItem([obj.name, ""])
         header_bg = getattr(obj, "color", None)
@@ -234,7 +242,6 @@ class SubtreeManager:
         self.header_item.obj = obj
         if hasattr(obj, "on_new_subtree"):
             obj.on_new_subtree(self)
-        obj._subtree_managers_.append(self)
         update_settings(
             self.settings,
             self.header_item,
@@ -299,6 +306,10 @@ class SubtreeManager:
         if color is not None:
             self.header_item.setForeground(col, QtGui.QColor(color))
 
+    def set_ui_available(self, available: bool) -> None:
+        if self.show_ui_button is not None:
+            self.show_ui_button.setVisible(bool(available))
+
     def cleanup(self):
         if self._hidden_lq is not None:
             self._hidden_lq.updated_value[bool].disconnect(self._on_hidden_changed)
@@ -327,8 +338,54 @@ class SubtreeManager:
         if index >= 0:
             self.tree_widget.takeTopLevelItem(index)
 
+        self.progress_bar = None
+        self.show_ui_button = None
+        self.start_stop_button = None
         self.settings_items.clear()
         self.operation_items.clear()
+
+
+class ComponentTreePresenter:
+    """Owns the SubtreeManager rows rendered by one component tree."""
+
+    def __init__(self, tree_widget, include=None, exclude=None) -> None:
+        self.tree_widget = tree_widget
+        self.include = include
+        self.exclude = exclude
+        self.managers = {}
+
+    def add(self, component, index=None) -> SubtreeManager:
+        existing = self.managers.get(component.name)
+        if existing is not None:
+            existing.cleanup()
+        manager = SubtreeManager(
+            self.tree_widget,
+            component,
+            self.include,
+            self.exclude,
+            index=index if index is not None else self.tree_widget.topLevelItemCount(),
+        )
+        self.managers[component.name] = manager
+        return manager
+
+    def get(self, component):
+        return self.managers.get(getattr(component, "name", component))
+
+    def remove(self, component) -> None:
+        name = getattr(component, "name", component)
+        manager = self.managers.pop(name, None)
+        if manager is not None:
+            manager.cleanup()
+
+    def set_ui_available(self, component, available: bool) -> None:
+        manager = self.get(component)
+        if manager is not None:
+            manager.set_ui_available(available)
+
+    def cleanup(self) -> None:
+        for manager in list(self.managers.values()):
+            manager.cleanup()
+        self.managers.clear()
 
 
 def remove_from_tree(

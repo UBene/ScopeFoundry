@@ -49,8 +49,6 @@ class HardwareComponent(ComponentConstruction):
             path=f"hw/{self.name}", event_filter=self.app.event_filter
         )
         self.operations = Operations(path=f"hw/{self.name}")
-        self._subtree_managers_ = []
-        self._widgets_managers_ = []
 
         self.log = get_logger_from_class(self)
         self.docs_path = get_child_path(self) / "docs"
@@ -303,7 +301,9 @@ class HardwareComponent(ComponentConstruction):
         subtree.status_text = status_text
 
     def set_connection_status(self, text, color) -> None:
-        for manager in self._subtree_managers_:
+        presenter = getattr(self.app, "hardware_tree_presenter", None)
+        manager = presenter.get(self) if presenter is not None else None
+        if manager is not None:
             manager.status_text.setText(text)
             manager.status_text.setStyleSheet(f"QLabel {{color : {color}; }}")
 

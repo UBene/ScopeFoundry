@@ -21,7 +21,6 @@ class DataBrowserView:
         self.operations = Operations(path=f"view/{self.name}")
         self.q_object = ViewQObject()
         self._subtree_managers_ = []
-        self._widgets_managers_ = []
         self.view_loaded = False
         self.ui = None
 

@@ -131,7 +131,6 @@ class BaseApp(QtCore.QObject):
 
         # containers to be filled
         self._subtree_managers_ = []
-        self._widgets_managers_ = []
         self._setting_paths: SETTINGS_PATH_TYPE = {}
         self.favorites_widget = new_favorites_widget(self)
         self.operations = Operations(path="app")

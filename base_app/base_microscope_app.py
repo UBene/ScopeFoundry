@@ -59,7 +59,6 @@ class MeasurementProtocol(Protocol):
     ui: QtWidgets.QWidget
     subwin: object
     activation: LoggedQuantity
-    show_btn: QtWidgets.QPushButton
 
     def setup_figure(self): ...
     def setup(self): ...
@@ -177,8 +176,6 @@ class BaseMicroscopeApp(QtCore.QObject):
             self._setup_logging_core()
             self.status_actions = {}
 
-            self._subtree_managers_ = []
-            self._widgets_managers_ = []
             self._setting_paths = {}
             self.operations = Operations(path="app")
             self.event_filter = EventFilter(self.qtapp)
@@ -784,32 +781,20 @@ class BaseMicroscopeApp(QtCore.QObject):
         self.measurement_removed.connect(self._on_measurement_removed_ui)
 
     def _on_hardware_added_ui(self, hw: HardwareProtocol) -> None:
-        from ..dynamical_widgets.tree_widget import SubtreeManager
-
         index = list(self.hardware).index(hw.name)
-        SubtreeManager(self.hw_tree, hw, index=index)
+        self.hardware_tree_presenter.add(hw, index=index)
         hw.operations.set_shortcut_parent(self._presentation.dialog_parent())
 
     def _on_hardware_removed_ui(self, hw: HardwareProtocol) -> None:
-        for subtree_manager in list(hw._subtree_managers_):
-            subtree_manager.cleanup()
-        hw._subtree_managers_.clear()
+        self.hardware_tree_presenter.remove(hw)
 
     def _on_measurement_added_ui(self, measure: MeasurementProtocol) -> None:
-        from ..dynamical_widgets.tree_widget import SubtreeManager
-
         index = list(self.measurements).index(measure.name)
-        SubtreeManager(self.mm_tree, measure, index=index)
+        self.measurement_tree_presenter.add(measure, index=index)
         measure.operations.set_shortcut_parent(self._presentation.dialog_parent())
 
     def _on_measurement_removed_ui(self, measure: MeasurementProtocol) -> None:
-        for subtree_manager in list(measure._subtree_managers_):
-            subtree_manager.cleanup()
-        measure._subtree_managers_.clear()
-
-        for show_btn in measure._show_btns:
-            show_btn.deleteLater()
-        measure._show_btns.clear()
+        self.measurement_tree_presenter.remove(measure)
 
         name = measure.name
         if name in self._loaded_measure_uis:
@@ -1313,11 +1298,13 @@ class BaseMicroscopeApp(QtCore.QObject):
             measure.setup_figure()
             if not hasattr(measure, "ui"):
                 self._loaded_measure_uis[name] = None
-                for btn in measure._show_btns:
-                    btn.setVisible(False)
+                if getattr(self, "measurement_tree_presenter", None) is not None:
+                    self.measurement_tree_presenter.set_ui_available(measure, False)
             else:
                 self._loaded_measure_uis[name] = measure.ui
                 measure.ui.setWindowTitle(name)
+                if getattr(self, "measurement_tree_presenter", None) is not None:
+                    self.measurement_tree_presenter.set_ui_available(measure, True)
 
         ui = self._loaded_measure_uis[name]
         panel_id = f"mm/{name}"
@@ -1408,10 +1395,10 @@ class BaseMicroscopeApp(QtCore.QObject):
             self.log.info(f"Disconnecting {name} before removal")
             hw.settings["connected"] = False
 
-        for widget_manager in list(hw._widgets_managers_):
-            if hasattr(widget_manager, "deleteLater"):
-                widget_manager.deleteLater()
-        hw._widgets_managers_.clear()
+        from ..dynamical_widgets.widget_presenters import cleanup_widget_views
+        cleanup_widget_views(hw)
+        cleanup_widget_views(hw.settings)
+        cleanup_widget_views(hw.operations)
 
         if del_entry:
             del self.hardware[name]
@@ -1542,10 +1529,10 @@ class BaseMicroscopeApp(QtCore.QObject):
         ):
             measure.q_object.display_update_timer.stop()
 
-        for widget_manager in list(measure._widgets_managers_):
-            if hasattr(widget_manager, "deleteLater"):
-                widget_manager.deleteLater()
-        measure._widgets_managers_.clear()
+        from ..dynamical_widgets.widget_presenters import cleanup_widget_views
+        cleanup_widget_views(measure)
+        cleanup_widget_views(measure.settings)
+        cleanup_widget_views(measure.operations)
 
         if del_entry:
             del self.measurements[name]

@@ -49,7 +49,6 @@ class LQCollection:
         self.log = get_logger_from_class(self)
         self.q_object = LQCollectionQObject(self)
         self.path = path
-        self._widgets_managers_ = []
         self.event_filter = event_filter
 
     def new_file(
@@ -473,16 +472,20 @@ class LQCollection:
             layout = QtWidgets.QHBoxLayout(widget)
 
         tools = Tools(layout, include, exclude)
-        self._widgets_managers_.append(LQCollectionWidgetsManager(self, tools))
-
         if style == "scroll_form":
+            manager = LQCollectionWidgetsManager(self, tools)
             scroll_area = QtWidgets.QScrollArea()
             scroll_area.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOn)
             scroll_area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
             scroll_area.setWidgetResizable(True)
             scroll_area.setWidget(widget)
+            from ..dynamical_widgets.widget_presenters import register_widget_view
+            register_widget_view(self, scroll_area, [manager], delete_root=True)
             return scroll_area
 
+        manager = LQCollectionWidgetsManager(self, tools)
+        from ..dynamical_widgets.widget_presenters import register_widget_view
+        register_widget_view(self, widget, [manager], delete_root=True)
         return widget
 
     def disconnect_all_from_hardware(self):
@@ -620,3 +623,22 @@ class LQCollectionWidgetsManager:
 
             self.widgets[lqname] = new_widget
             self.tools.add_to_layout(lqname, new_widget)
+
+    def cleanup(self) -> None:
+        try:
+            self.settings.q_object.lq_added.disconnect(self.add)
+        except (TypeError, RuntimeError):
+            pass
+        try:
+            self.settings.q_object.lq_removed.disconnect(self.remove)
+        except (TypeError, RuntimeError):
+            pass
+        for name, widget in list(self.widgets.items()):
+            try:
+                self.tools.remove_from_layout(name, widget)
+            except RuntimeError:
+                pass
+        self.widgets.clear()
+
+
+LQCollectionWidgetPresenter = LQCollectionWidgetsManager

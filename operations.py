@@ -41,7 +41,6 @@ class Operations:
 
     def __init__(self, path="") -> None:
         self.q_object = OperationsQObject()
-        self._widgets_managers_: List[OperationWidgetsManager] = []
         self._operations: Dict[str, Operation] = {}
         self._shortcuts: Dict[str, QtWidgets.QShortcut] = {}
         self._shortcut_parent: Optional[QtWidgets.QWidget] = None
@@ -177,3 +176,22 @@ class OperationWidgetsManager:
             op_button = self.operations.new_button(op_name)
             self.widgets[op_name] = op_button
             self.tools.add_to_layout(None, op_button)
+
+    def cleanup(self) -> None:
+        try:
+            self.operations.q_object.added.disconnect(self.add)
+        except (TypeError, RuntimeError):
+            pass
+        try:
+            self.operations.q_object.removed.disconnect(self.remove)
+        except (TypeError, RuntimeError):
+            pass
+        for name, widget in list(self.widgets.items()):
+            try:
+                self.tools.remove_from_layout(name, widget)
+            except RuntimeError:
+                pass
+        self.widgets.clear()
+
+
+OperationWidgetPresenter = OperationWidgetsManager

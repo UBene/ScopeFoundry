@@ -41,9 +41,17 @@ def _rm_from_form_lay(
     widget: QtWidgets.QWidget,
     layout: QtWidgets.QFormLayout,
 ) -> None:
-    row = layout.labelForField(widget)
-    row.deleteLater()
-    widget.deleteLater()
+    try:
+        row = layout.labelForField(widget)
+        if row is not None:
+            row.deleteLater()
+        layout.removeWidget(widget)
+    except RuntimeError:
+        pass
+    try:
+        widget.deleteLater()
+    except RuntimeError:
+        pass
 
 
 def _add_to_box_lay(
@@ -55,8 +63,16 @@ def _add_to_box_lay(
 def _rm_from_box_lay(
     name: str, widget: QtWidgets.QWidget, layout: QtWidgets.QBoxLayout
 ) -> None:
-    layout.takeAt(layout.indexOf(widget))
-    widget.deleteLater()
+    try:
+        index = layout.indexOf(widget)
+        if index >= 0:
+            layout.takeAt(index)
+    except RuntimeError:
+        pass
+    try:
+        widget.deleteLater()
+    except RuntimeError:
+        pass
 
 
 def _add_to_grid_lay(
@@ -76,16 +92,20 @@ def _add_to_grid_lay(
 def _rm_from_grid_lay(
     name: str, widget: QtWidgets.QWidget, layout: QtWidgets.QGridLayout
 ) -> None:
-
-    for row in range(layout.rowCount()):
-        item = layout.itemAtPosition(row, 0)
-        if item is None:
-            continue
-        label = item.widget()
-        if isinstance(label, QtWidgets.QLabel) and label.text() == name:
-            layout.removeWidget(label)
-            label.deleteLater()
-            break
-
-    layout.removeWidget(widget)
-    widget.deleteLater()
+    try:
+        for row in range(layout.rowCount()):
+            item = layout.itemAtPosition(row, 0)
+            if item is None:
+                continue
+            label = item.widget()
+            if isinstance(label, QtWidgets.QLabel) and label.text() == name:
+                layout.removeWidget(label)
+                label.deleteLater()
+                break
+        layout.removeWidget(widget)
+    except RuntimeError:
+        pass
+    try:
+        widget.deleteLater()
+    except RuntimeError:
+        pass

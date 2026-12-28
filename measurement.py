@@ -89,9 +89,6 @@ class Measurement(ComponentConstruction):
             path=f"mm/{self.name}", event_filter=self.app.event_filter
         )
         self.operations = Operations(path=f"mm/{self.name}")
-        self._subtree_managers_ = []
-        self._widgets_managers_ = []
-        self._show_btns = []
 
         self.activation = self.settings.New(
             name="activation",
@@ -357,7 +354,9 @@ class Measurement(ComponentConstruction):
         if self.subwin is not None:
             self.subwin.setWindowTitle(text)
 
-        for manager in self._subtree_managers_:
+        presenter = getattr(self.app, "measurement_tree_presenter", None)
+        manager = presenter.get(self) if presenter is not None else None
+        if manager is not None:
             manager.set_header_text(0, text, None)
 
     def _interrupt(self):
@@ -629,29 +628,32 @@ class Measurement(ComponentConstruction):
         layout = QtWidgets.QHBoxLayout(widget)
         layout.addWidget(progress_bar)
 
-        layout.addWidget(self.new_show_button())
+        layout.addWidget(self.new_show_button(subtree))
         layout.addWidget(btn)
         layout.setSpacing(0)
         layout.setContentsMargins(0, 0, 0, 0)
         subtree.tree_widget.setItemWidget(subtree.header_item, 1, widget)
 
         subtree.progress_bar = progress_bar
+        subtree.start_stop_button = btn
 
-    def new_show_button(self):
+    def new_show_button(self, subtree):
         show_btn = self.operations.new_button("show_ui")
         show_btn.setText("")
         show_btn.setMaximumWidth(25)
-        self._show_btns.append(show_btn)
+        subtree.show_ui_button = show_btn
         return show_btn
 
     @property
     def tree_progressBar(self):
         # for backward compatibility
         warn(
-            "Measurement.tree_progressBar deprecated, loop through Measurement._subtree_managers_[i].progress_bar instead.",
+            "Measurement.tree_progressBar deprecated; use the Measurement UI presenter.",
             DeprecationWarning,
         )
-        return self._subtree_managers_[0].progress_bar
+        presenter = getattr(self.app, "measurement_tree_presenter", None)
+        manager = presenter.get(self) if presenter is not None else None
+        return None if manager is None else manager.progress_bar
 
     def on_right_click(self):
         cmenu = QtWidgets.QMenu()

@@ -560,6 +560,8 @@ class MdiPresentationShell(PresentationShell):
             app.hardware.values(),
             ["Hardware", "Value"],
         )
+        app.hardware_tree_presenter = app.hw_tree.component_presenter
+        app.measurement_tree_presenter = app.mm_tree.component_presenter
         app_widget = new_widget(
             obj=app,
             title="app",

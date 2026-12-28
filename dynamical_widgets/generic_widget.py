@@ -1,4 +1,4 @@
-from typing import List, Protocol, Union
+from typing import Protocol, Union
 
 from qtpy import QtCore, QtWidgets
 
@@ -15,7 +15,6 @@ class Widgetable(Protocol):
     name: str
     settings: LQCollection
     operations: Operations
-    _widgets_managers_: List
 
 
 def new_widget(
@@ -43,11 +42,15 @@ def new_widget(
     if hasattr(obj, "settings") and hasattr(obj, "operations"):
         vlayout = QtWidgets.QVBoxLayout(widget)
         vlayout.addLayout(layout)
-        add_to_layout(obj.settings, layout, include, exclude)
-        add_to_layout(obj.operations, vlayout, include, exclude)
+        managers = add_to_layout(
+            obj.settings, layout, include, exclude, register=False
+        )
+        managers += add_to_layout(
+            obj.operations, vlayout, include, exclude, register=False
+        )
     else:
         widget.setLayout(layout)
-        add_to_layout(obj, layout, include, exclude)
+        managers = add_to_layout(obj, layout, include, exclude, register=False)
 
     if style == "scroll_form":
         scroll_area = QtWidgets.QScrollArea()
@@ -55,8 +58,12 @@ def new_widget(
         scroll_area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         scroll_area.setWidgetResizable(True)
         scroll_area.setWidget(widget)
+        from .widget_presenters import register_widget_view
+        register_widget_view(obj, scroll_area, managers, delete_root=True)
         return scroll_area
 
+    from .widget_presenters import register_widget_view
+    register_widget_view(obj, widget, managers, delete_root=True)
     return widget
 
 
@@ -70,15 +77,23 @@ def add_to_layout(
     ],
     include=None,
     exclude=None,
-) -> None:
+    register=True,
+):
     """dynamically adds widgets to a given layout."""
 
     tools = Tools(layout, include, exclude)
+    managers = []
 
     if isinstance(obj, LQCollection):
-        obj._widgets_managers_.append(LQCollectionWidgetsManager(obj, tools))
+        managers.append(LQCollectionWidgetsManager(obj, tools))
     elif isinstance(obj, Operations):
-        obj._widgets_managers_.append(OperationWidgetsManager(obj, tools))
+        managers.append(OperationWidgetsManager(obj, tools))
     else:
-        obj._widgets_managers_.append(LQCollectionWidgetsManager(obj.settings, tools))
-        obj._widgets_managers_.append(OperationWidgetsManager(obj.operations, tools))
+        managers.append(LQCollectionWidgetsManager(obj.settings, tools))
+        managers.append(OperationWidgetsManager(obj.operations, tools))
+
+    if register:
+        from .widget_presenters import register_widget_view
+        root_widget = layout.parentWidget()
+        register_widget_view(obj, root_widget, managers, delete_root=False)
+    return managers

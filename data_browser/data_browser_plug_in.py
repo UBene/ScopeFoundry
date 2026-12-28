@@ -34,7 +34,6 @@ class DataBrowserPlugIn:
         self.operations = Operations(path=f"plugin/{self.name}")
         self.q_object = PlugInQObject()
         self._subtree_managers_ = []
-        self._widgets_managers_ = []
         self.ui = None
         self.is_loaded = False
 
