@@ -2,7 +2,7 @@ import logging
 
 from qtpy import QtCore
 
-from ScopeFoundry.base_app.logging_handlers import StatusBarHandler
+from ...base_app.logging_handlers import StatusBarHandler
 
 
 def close_app_widgets(app):

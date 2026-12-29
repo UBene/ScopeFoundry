@@ -8,17 +8,17 @@ from functools import partial
 
 import numpy as np
 import pyqtgraph as pg
-from qtpy import QtWidgets
-from ScopeFoundry.widgets import QSearchableComboBox
-from qtpy import QtCore, QtWidgets, QtGui
+from qtpy import QtWidgets, QtCore, QtWidgets
 
-from ScopeFoundry import BaseMicroscopeApp, Measurement
-from ScopeFoundry.scanning.actuators import (
+from .. import BaseMicroscopeApp, Measurement
+from ..scanning.actuators import (
     ActuatorDefinitions,
     ActuatorInfos,
     add_all_possible_actuators_and_parse_definitions,
     get_actuator_funcs,
 )
+from ..widgets import QSearchableComboBox
+
 from .monitor_ui_list import InteractiveMonitorList
 from .any_measurement_collector import AnyMeasurementCollector
 from .any_setting_collector import AnySettingCollector

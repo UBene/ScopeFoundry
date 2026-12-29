@@ -10,16 +10,16 @@ from unittest.mock import PropertyMock, patch
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ScopeFoundry import BaseMicroscopeApp
-from ScopeFoundry.base_app.base_microscope_app import ComponentAlreadyExistsError
-from ScopeFoundry.base_app.component_discovery import (
+from ... import BaseMicroscopeApp
+from ...base_app.base_microscope_app import ComponentAlreadyExistsError
+from ...base_app.component_discovery import (
     BuiltinComponentSource,
     ComponentSource,
     discover_components,
     load_builtin_catalog,
     load_component_class,
 )
-from ScopeFoundry.base_app.component_picker import (
+from ...base_app.component_picker import (
     ComponentArgumentsDialog,
     ComponentPersistenceError,
     ComponentRemovalError,
@@ -28,8 +28,8 @@ from ScopeFoundry.base_app.component_picker import (
     SavedComponentsEditor,
     available_component_name,
 )
-from ScopeFoundry.base_app.profile_ui import ProfileUI
-from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
+from ...base_app.profile_ui import ProfileUI
+from ...tests.unittests.unittest_helpers import close_app_widgets
 
 
 class DynamicComponentsTest(unittest.TestCase):

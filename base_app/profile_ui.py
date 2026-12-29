@@ -5,14 +5,14 @@ from typing import List
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ScopeFoundry import h5_io
-from ScopeFoundry.base_app.state_history_ui import StateHistoryUI
-from ScopeFoundry.base_app.profile_manager import (
+from .. import h5_io
+from ..base_app.state_history_ui import StateHistoryUI
+from ..base_app.profile_manager import (
     DEFAULT_PROFILE_METADATA,
     ProfileManager,
 )
-from ScopeFoundry.helper_funcs import matches_search_terms
-from ScopeFoundry.widgets import SearchField
+from ..helper_funcs import matches_search_terms
+from ..widgets import SearchField
 
 
 class _ProposedValueDelegate(QtWidgets.QStyledItemDelegate):

@@ -14,7 +14,7 @@ from typing import List, Tuple, Dict, Union
 from qtpy import QtWidgets, QtCore
 
 
-from ScopeFoundry import Measurement
+from .. import Measurement
 from .item_types.editor_base_controller import EditorBaseController
 from .item_types.editor_base_ui import EditorBaseUI
 from .item_types.item_list import ItemList

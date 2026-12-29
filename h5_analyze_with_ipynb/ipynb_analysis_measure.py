@@ -1,7 +1,7 @@
-from ScopeFoundry.h5_analyze_with_ipynb.generate_loaders_py import generate_loaders_py
-from ScopeFoundry.h5_analyze_with_ipynb.ipynb_analysis import update_ipynb
-from ScopeFoundry.helper_funcs import open_file
-from ScopeFoundry.measurement import Measurement
+from ..h5_analyze_with_ipynb.generate_loaders_py import generate_loaders_py
+from ..h5_analyze_with_ipynb.ipynb_analysis import update_ipynb
+from ..helper_funcs import open_file
+from ..measurement import Measurement
 
 
 from pathlib import Path

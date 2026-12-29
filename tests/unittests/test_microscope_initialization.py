@@ -13,18 +13,18 @@ from unittest.mock import Mock, patch
 from qtpy import QtCore, QtGui, QtWidgets
 from pyqtgraph.graphicsItems.GradientEditorItem import GradientEditorItem
 
-from ScopeFoundry import BaseApp, BaseMicroscopeApp, HardwareComponent, Measurement
-from ScopeFoundry import ini_io
-from ScopeFoundry.base_app.console_widget import shutdown_console_widget
-from ScopeFoundry.base_app.state_history import StateHistoryManager
-from ScopeFoundry.helper_funcs import ConfirmCloseEventEater
-from ScopeFoundry.presentations import (
+from ... import BaseApp, BaseMicroscopeApp, HardwareComponent, Measurement
+from ... import ini_io
+from ...base_app.console_widget import shutdown_console_widget
+from ...base_app.state_history import StateHistoryManager
+from ...helper_funcs import ConfirmCloseEventEater
+from ...presentations import (
     DetachedPresentation,
     MdiPresentation,
     MdiPresentationShell,
     Presentation,
 )
-from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
+from ...tests.unittests.unittest_helpers import close_app_widgets
 
 
 class ProbeStop(Exception):

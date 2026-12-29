@@ -4,9 +4,9 @@ from warnings import warn
 
 from qtpy import QtCore, QtWidgets
 
-from ScopeFoundry.dynamical_widgets.tools import Tools
-from ScopeFoundry.helper_funcs import get_logger_from_class, filter_with_patterns
-from ScopeFoundry.logged_quantity import (
+from ..dynamical_widgets.tools import Tools
+from ..helper_funcs import get_logger_from_class, filter_with_patterns
+from ..logged_quantity import (
     ArrayLQ,
     FileLQ,
     LoggedQuantity,

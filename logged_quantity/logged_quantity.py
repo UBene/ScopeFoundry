@@ -11,8 +11,8 @@ from typing import Any, Iterable, List, Tuple, Union
 import pyqtgraph as pg
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ScopeFoundry.helper_funcs import QLock, bool2str, get_logger_from_class, str2bool
-from ScopeFoundry.widgets import MinMaxQSlider
+from ..helper_funcs import QLock, bool2str, get_logger_from_class, str2bool
+from ..widgets import MinMaxQSlider
 
 tick_path = Path(__file__).parent / "tick.png"
 

@@ -6,9 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from ScopeFoundry.base_app.base_microscope_app import BaseMicroscopeApp
-from ScopeFoundry.logged_quantity.logged_quantity import LoggedQuantity
-from ScopeFoundry.base_app.logging_handlers import (
+from ...base_app.base_microscope_app import BaseMicroscopeApp
+from ...logged_quantity.logged_quantity import LoggedQuantity
+from ...base_app.logging_handlers import (
     CoalescingFileHandler,
     StatusBarHandler,
 )
@@ -38,7 +38,7 @@ class StatusBarLoggingTests(unittest.TestCase):
             "First line... ... last line",
         )
     def test_status_bar_action_definition_is_extracted(self):
-        from ScopeFoundry.presentations.presentation_shell import PresentationShell
+        from ...presentations.presentation_shell import PresentationShell
 
         self.assertEqual(
             PresentationShell._status_bar_action_definition(

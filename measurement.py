@@ -609,7 +609,7 @@ class Measurement(ComponentConstruction):
         if sys.version_info[1] <= 11:
             import xreload
         else:
-            from ScopeFoundry import xreload
+            from . import xreload
 
         mod = inspect.getmodule(self)
 
@@ -731,7 +731,7 @@ class Measurement(ComponentConstruction):
         if dataset_metadata is None:
             dataset_metadata = self.new_dataset_metadata()
 
-        from ScopeFoundry import h5_io
+        from . import h5_io
 
         self.h5_file = h5_io.h5_base_file(self.app, dataset_metadata=dataset_metadata)
         self.h5_meas_group = h5_io.h5_create_measurement_group(self, self.h5_file)

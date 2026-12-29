@@ -19,8 +19,8 @@ from .component_discovery import (
     load_component_class,
 )
 from .component_reload import recompile_class, stop
-from ScopeFoundry import HardwareComponent, Measurement
-from ScopeFoundry.component_construction import ComponentConstruction
+from .. import HardwareComponent, Measurement
+from ..component_construction import ComponentConstruction
 
 
 class ComponentPersistenceError(RuntimeError):
