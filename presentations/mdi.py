@@ -1,4 +1,5 @@
 import re
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -1154,32 +1155,83 @@ class MdiPresentation(PresentationHost):
             "top": (0, 0, width, height // 2),
             "bottom": (0, height // 2, width, height - height // 2),
         }
+        subwin._presentation_drag_snapping = True
         subwin.showNormal()
         subwin.setGeometry(*rects[side])
         subwin.raise_()
+        QtCore.QTimer.singleShot(
+            0,
+            lambda: setattr(subwin, "_presentation_drag_snapping", False),
+        )
+
+    def _pointer_snap_side(self, subwin) -> Optional[str]:
+        mdi_area = self.main_window.mdiArea
+        if (
+            mdi_area.viewMode() != QtWidgets.QMdiArea.ViewMode.SubWindowView
+            or subwin.isMaximized()
+            or subwin.isMinimized()
+            or subwin.isFullScreen()
+        ):
+            return None
+
+        area = mdi_area.viewport()
+        area_rect = QtCore.QRect(
+            area.mapToGlobal(QtCore.QPoint(0, 0)),
+            area.size(),
+        )
+        cursor = QtGui.QCursor.pos()
+        if not area_rect.contains(cursor):
+            return None
+
+        edge = 24
+        if cursor.x() <= area_rect.left() + edge:
+            return "left"
+        if cursor.x() >= area_rect.right() - edge:
+            return "right"
+        if cursor.y() <= area_rect.top() + edge:
+            return "top"
+        if cursor.y() >= area_rect.bottom() - edge:
+            return "bottom"
+        return None
 
     def _add_snap_actions(self, subwin) -> None:
         buttons = []
         for text, tip, side in [
-            ("\u2b12", "Snap top half", "top"),
-            ("\u2b13", "Snap bottom half", "bottom"),
-            ("\u25e7", "Snap left half", "left"),
-            ("\u25e8", "Snap right half", "right"),
+            ("\u25c0", "Snap left half", "left"),
+            ("\u25b2", "Snap top half", "top"),
+            ("\u25bc", "Snap bottom half", "bottom"),
+            ("\u25b6", "Snap right half", "right"),
         ]:
             button = QtWidgets.QToolButton(subwin)
             button.setText(text)
             button.setToolTip(tip)
             button.setAutoRaise(True)
+            button.setObjectName(f"presentation_snap_{side}")
+            button.setFixedSize(18, 18)
+            button.setStyleSheet(
+                "QToolButton {"
+                " color: rgba(128, 128, 128, 160);"
+                " border: none;"
+                " padding: 0px;"
+                "}"
+                "QToolButton:hover {"
+                " color: palette(window-text);"
+                "}"
+            )
             button.clicked.connect(partial(self.snap_subwindow, subwin, side))
             buttons.append(button)
 
         subwin._presentation_snap_buttons = buttons
+        subwin._presentation_drag_snapping = False
 
         def reposition():
             if QtCore.QCoreApplication.closingDown():
                 return
-            size = 24
-            x = subwin.width() - 8 - size * len(buttons)
+            size = 18
+            if sys.platform == "darwin":
+                x = subwin.width() - 8 - size * len(buttons)
+            else:
+                x = 72
             visible = not subwin.isMaximized()
             for button in buttons:
                 button.setGeometry(
@@ -1204,6 +1256,27 @@ class MdiPresentation(PresentationHost):
 
         subwin._presentation_snap_filter = _SnapPositionFilter(subwin)
         subwin.installEventFilter(subwin._presentation_snap_filter)
+
+        class _SnapDragFilter(QtCore.QObject):
+            def __init__(drag_filter, window):
+                super().__init__(window)
+
+            def eventFilter(drag_filter, obj, event):
+                if event.type() != QtCore.QEvent.Type.Move:
+                    return False
+                if subwin._presentation_drag_snapping:
+                    subwin._presentation_drag_snapping = False
+                    return False
+
+                side = self._pointer_snap_side(subwin)
+                if side is None:
+                    return False
+
+                self.snap_subwindow(subwin, side)
+                return False
+
+        subwin._presentation_drag_filter = _SnapDragFilter(subwin)
+        subwin.installEventFilter(subwin._presentation_drag_filter)
         reposition()
 
     def setup_ui(self) -> None:

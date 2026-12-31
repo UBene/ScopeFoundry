@@ -374,6 +374,66 @@ class MicroscopeInitializationTest(unittest.TestCase):
         self.assertIsInstance(app._presentation, MdiPresentation)
         self.assertIsInstance(app._presentation.shell, MdiPresentationShell)
 
+    def test_mdi_drag_snapping_uses_button_snap_geometry(self):
+        app = self._build_app(presentation="mdi")
+        presentation = app._presentation
+        presentation.set_subwindow_mode()
+        subwin = presentation.add_subwindow(
+            QtWidgets.QWidget(),
+            "Snap test",
+        )
+        area = presentation.main_window.mdiArea.viewport()
+        area_rect = QtCore.QRect(
+            area.mapToGlobal(QtCore.QPoint(0, 0)),
+            area.size(),
+        )
+        cursor_positions = {
+            "left": QtCore.QPoint(area_rect.left() + 10, area_rect.center().y()),
+            "right": QtCore.QPoint(area_rect.right() - 10, area_rect.center().y()),
+            "top": QtCore.QPoint(area_rect.center().x(), area_rect.top() + 10),
+            "bottom": QtCore.QPoint(area_rect.center().x(), area_rect.bottom() - 10),
+        }
+        side_buttons = dict(
+            zip(
+                ("left", "top", "bottom", "right"),
+                subwin._presentation_snap_buttons,
+            )
+        )
+        for side, button in side_buttons.items():
+            self.assertEqual(button.objectName(), f"presentation_snap_{side}")
+            self.assertFalse(button.text() == "")
+
+        for side, cursor_position in cursor_positions.items():
+            with patch.object(
+                QtGui.QCursor,
+                "pos",
+                return_value=cursor_position,
+            ):
+                self.assertEqual(
+                    presentation._pointer_snap_side(subwin),
+                    side,
+                )
+
+            side_buttons[side].click()
+            button_geometry = subwin.geometry()
+
+            subwin.move(QtCore.QPoint(20, 20))
+            with patch.object(
+                QtGui.QCursor,
+                "pos",
+                return_value=cursor_position,
+            ):
+                move_event = QtGui.QMoveEvent(
+                    subwin.pos(),
+                    QtCore.QPoint(20, 20),
+                )
+                subwin._presentation_drag_filter.eventFilter(
+                    subwin,
+                    move_event,
+                )
+
+            self.assertEqual(subwin.geometry(), button_geometry)
+
     def test_console_is_lazy_by_default_and_flag_enables_startup(self):
         app = self._build_app()
 
