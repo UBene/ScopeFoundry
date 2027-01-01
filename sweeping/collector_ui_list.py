@@ -104,8 +104,8 @@ class InteractiveCollectorList(QListWidget):
 
         # Enable smooth scrolling and auto-sizing
         self.setVerticalScrollMode(QListWidget.ScrollPerPixel)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setSizeAdjustPolicy(QListWidget.AdjustToContents)
 
     def add_item(self, collector: Collector):

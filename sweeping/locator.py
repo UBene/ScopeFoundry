@@ -48,31 +48,47 @@ class LocatorBase:
         pass
 
     def mk_widget(self):
-        self.widget = QtWidgets.QGroupBox("Locator")
-        # self.widget.setMaximumWidth(400)
+        self.go_to_btn = QtWidgets.QPushButton("Go")
+        self.as_center_btn = QtWidgets.QPushButton("Center")
+        self.add_btn = QtWidgets.QPushButton("Add")
+        self.go_to_btn.setToolTip("Move the actuators to the locator position")
+        self.as_center_btn.setToolTip("Use the locator position as the center of the scan range")
+        self.add_btn.setToolTip("Add the locator position to the position list")
 
-        self.go_to_btn = QtWidgets.QPushButton("Go To")
-        self.as_center_btn = QtWidgets.QPushButton("Set as Center")
-        self.add_btn = QtWidgets.QPushButton("Add\nto Position List")
+        self.position_label = QtWidgets.QLabel("Position: unavailable")
+        self.position_label.setWordWrap(True)
+        self.position_label.setMinimumWidth(0)
+        self.position_label.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
 
-        self.go_to_btn.setFixedHeight(45)
-        self.as_center_btn.setFixedHeight(45)
-        self.add_btn.setFixedHeight(45)
-
-        self.go_to_btn.setMaximumWidth(160)
-        self.as_center_btn.setMaximumWidth(160)
-        self.add_btn.setMaximumWidth(160)
+        for button in (self.go_to_btn, self.as_center_btn, self.add_btn):
+            button.setMinimumSize(48, 24)
+            button.setMaximumSize(16777215, 16777215)
+            button.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Preferred,
+                QtWidgets.QSizePolicy.Policy.Preferred,
+            )
 
         self.widget = QtWidgets.QGroupBox("Locator Controls")
         self.widget.setStyleSheet("QGroupBox::title { color: #FF5722; }")
         self.widget.setCheckable(True)
         self.widget.setChecked(self.locator_visible)
         self.widget.toggled.connect(self.set_locator_visible)
-        layout = QtWidgets.QHBoxLayout(self.widget)
-        layout.addWidget(self.as_center_btn)
-        layout.addWidget(self.go_to_btn)
-        layout.addWidget(self.add_btn)
-        layout.addStretch()
+        self.widget.setMinimumSize(1, 1)
+        layout = QtWidgets.QVBoxLayout(self.widget)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(4)
+        layout.addWidget(self.position_label)
+
+        buttons_layout = QtWidgets.QHBoxLayout()
+        buttons_layout.setContentsMargins(0, 0, 0, 0)
+        buttons_layout.setSpacing(4)
+        buttons_layout.addWidget(self.as_center_btn)
+        buttons_layout.addWidget(self.go_to_btn)
+        buttons_layout.addWidget(self.add_btn)
+        layout.addLayout(buttons_layout)
 
         self._update_locator_button_enabled_state()
 
@@ -132,9 +148,11 @@ class LocatorBase:
         """Update UI for invalid locator position."""
         self.position_valid = False
         self._update_locator_button_enabled_state()
+        if self.position_label:
+            self.position_label.setText("Position: drag locator within data range")
         if self.go_to_btn:
             self.go_to_btn.setEnabled(False)
-            self.go_to_btn.setText("Drag locator\nwithin data range")
+            self.go_to_btn.setText("Go")
             self.go_to_btn.setStyleSheet("""
                 QPushButton {
                     color: #f44336;
@@ -147,7 +165,7 @@ class LocatorBase:
 
         if self.as_center_btn:
             self.as_center_btn.setEnabled(False)
-            self.as_center_btn.setText("Drag locator\nwithin data range")
+            self.as_center_btn.setText("Center")
             self.as_center_btn.setStyleSheet("""
                 QPushButton {
                     color: #f44336;
@@ -159,7 +177,7 @@ class LocatorBase:
             """)
         if self.add_btn:
             self.add_btn.setEnabled(False)
-            self.add_btn.setText("Drag locator\nwithin data range")
+            self.add_btn.setText("Add")
             self.add_btn.setStyleSheet("""
                 QPushButton {
                     color: #f44336;
@@ -181,10 +199,12 @@ class LocatorBase:
         self.update_indicator_label(actuator_names, positions)
 
         pretty_pos = ", ".join([f"{p:.2f}" for p in positions])
+        if self.position_label:
+            self.position_label.setText(f"Position: ({pretty_pos})")
 
         if self.go_to_btn:
             self.go_to_btn.setEnabled(self.locator_visible)
-            self.go_to_btn.setText(f"Set Actuator Position\n({pretty_pos})")
+            self.go_to_btn.setText("Go")
             self.go_to_btn.setStyleSheet("""
                 QPushButton {
                     color: #4caf50;
@@ -194,7 +214,7 @@ class LocatorBase:
 
         if self.as_center_btn:
             self.as_center_btn.setEnabled(self.locator_visible)
-            self.as_center_btn.setText(f"Set as Center\n({pretty_pos})")
+            self.as_center_btn.setText("Center")
             self.as_center_btn.setStyleSheet("""
                 QPushButton {
                     font-weight: 600;
@@ -203,7 +223,7 @@ class LocatorBase:
 
         if self.add_btn:
             self.add_btn.setEnabled(self.locator_visible)
-            self.add_btn.setText(f"Add to Position List\n({pretty_pos})")
+            self.add_btn.setText("Add")
             self.add_btn.setStyleSheet("""
                 QPushButton {
                     color: #2196f3;

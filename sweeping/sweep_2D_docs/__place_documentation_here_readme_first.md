@@ -69,6 +69,8 @@
 
  - *power_slider_repetitions*: number of times data gets collected at each position
 
+ - *power_slider_slider_selection*: None
+
  - *flame_repetitions*: number of times data gets collected at each position
 
  - *correlation_repetitions*: number of times data gets collected at each position

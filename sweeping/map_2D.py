@@ -167,6 +167,7 @@ class Map2D(Sweep2D):
     def mk_plot_options_widget(self):
 
         plot_gb = QtWidgets.QGroupBox("Plot Options")
+        plot_gb.setMinimumSize(1, 1)
         plot_layout = QtWidgets.QHBoxLayout(plot_gb)
         plot_layout.setContentsMargins(6, 6, 6, 6)
         plot_layout.setSpacing(4)
@@ -182,23 +183,28 @@ class Map2D(Sweep2D):
 
         # Container with horizontal layout holding both group boxes
         container = QtWidgets.QWidget()
+        container.setMinimumSize(1, 1)
         h_layout = QtWidgets.QHBoxLayout(container)
         h_layout.setContentsMargins(3, 3, 3, 3)
         h_layout.setSpacing(4)
-        h_layout.addWidget(plot_gb)
+        h_layout.addWidget(plot_gb, 1)
 
-        h_layout.addWidget(self.locator.mk_widget())
+        h_layout.addWidget(self.locator.mk_widget(), 0)
 
-        container.setMaximumHeight(150)
         container.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Preferred,
-            QtWidgets.QSizePolicy.Policy.Minimum,
+            QtWidgets.QSizePolicy.Policy.Ignored,
+            QtWidgets.QSizePolicy.Policy.Ignored,
         )
 
         return container
 
     def mk_graph_widget(self):
         graph_widget = pg.GraphicsLayoutWidget()
+        graph_widget.setMinimumSize(1, 1)
+        graph_widget.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Ignored,
+            QtWidgets.QSizePolicy.Policy.Ignored,
+        )
 
         self.axes: pg.PlotItem = graph_widget.addPlot()
         self.axes.showGrid(x=True, y=True)
