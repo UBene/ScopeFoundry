@@ -553,8 +553,8 @@ class Sweep1D(SweepNDBase):
         return graph_widget
 
     def _set_compact(self, compact: bool) -> None:
-        super()._set_compact(compact)
-        self.slice_manager.set_compact(compact)
+        super()._set_compact(False)
+        self.slice_manager.set_compact(False)
 
     def update_display(self) -> None:
         super().update_display()

@@ -66,33 +66,28 @@ class TestSweep1DNestedMeasurement(unittest.TestCase):
             sweep._compact_start_btn,
             sweep.run_widget.findChildren(QtWidgets.QPushButton),
         )
-        sweep._compact_filter.update()
+        sweep._layout_mode_filter.update()
         self.assertFalse(sweep._controls_scroll.isHidden())
-        for button in sweep._header_toggle_buttons.values():
-            self.assertTrue(button.isChecked())
         self.assertFalse(sweep._compact_widget.isHidden())
-        self.assertEqual(
-            set(sweep._header_toggle_buttons),
-            {"actuators", "collectors", "run"},
-        )
-        for button in sweep._header_toggle_buttons.values():
-            self.assertEqual(button.minimumSize(), button.maximumSize())
-            self.assertTrue(button.toolTip())
-        self.assertEqual(sweep._header_toggle_buttons["actuators"].text(), "\u2699")
-        self.assertEqual(sweep._header_toggle_buttons["collectors"].text(), "\U0001F4E1")
-        self.assertEqual(sweep._header_toggle_buttons["run"].text(), "\u22ef")
-        sweep._set_compact(False)
+        sweep._set_layout_mode(True)
         self.assertFalse(sweep._compact_widget.isHidden())
-        self.assertTrue(sweep._header_toggle_buttons["actuators"].isChecked())
         self.assertEqual(sweep._compact_layout.stretch(0), 1)
-        self.assertLessEqual(sweep._controls_scroll.maximumHeight(), 400)
-        sweep._set_header_widget_visible("actuators", False)
-        sweep._set_header_widget_visible("collectors", False)
-        visible_height = sweep._controls_scroll.height()
-        self.assertLess(visible_height, 400)
-        sweep._set_compact(True)
+        self.assertEqual(sweep._controls_scroll.maximumHeight(), 16777215)
+        sweep._set_layout_mode(True)
+        app.qtapp.processEvents()
         self.assertEqual(sweep.ui.width(), 400)
         self.assertEqual(sweep.ui.height(), 300)
+        self.assertEqual(
+            sweep._main_splitter.orientation(),
+            QtCore.Qt.Orientation.Vertical,
+        )
+        self.assertGreaterEqual(
+            sweep._group_a.minimumHeight(),
+            0.40 * sweep.ui.height(),
+        )
+        self.assertTrue(sweep._group_b.isHidden() is False)
+        self.assertGreater(sweep._group_a.width(), 0)
+        self.assertGreater(sweep._group_a.height(), 0)
         top_widget = sweep.run_widget.parentWidget()
         self.assertIsInstance(top_widget.layout(), QtWidgets.QVBoxLayout)
         self.assertEqual(
@@ -138,22 +133,13 @@ class TestSweep1DNestedMeasurement(unittest.TestCase):
             self.assertLessEqual(button.maximumHeight(), 16777215)
             self.assertTrue(button.toolTip())
 
-        scrolls = sweep.ui.findChildren(QtWidgets.QScrollArea)
-        controls_scroll = next(
-            (
-                scroll
-                for scroll in scrolls
-                if scroll.verticalScrollBarPolicy()
-                == QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
-            ),
-            None,
-        )
+        controls_scroll = sweep._controls_scroll
         self.assertIsNotNone(controls_scroll)
+        app.qtapp.processEvents()
         self.assertEqual(
             controls_scroll.horizontalScrollBarPolicy(),
             QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff,
         )
-        self.assertLessEqual(controls_scroll.maximumHeight(), 400)
         self.assertEqual(
             controls_scroll.sizePolicy().verticalPolicy(),
             QtWidgets.QSizePolicy.Policy.Minimum,
