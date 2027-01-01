@@ -1277,6 +1277,31 @@ class MdiPresentation(PresentationHost):
 
         subwin._presentation_drag_filter = _SnapDragFilter(subwin)
         subwin.installEventFilter(subwin._presentation_drag_filter)
+
+        presentation = self
+        mdi_area = self.main_window.mdiArea
+        subwin._presentation_was_maximized = subwin.isMaximized()
+
+        class _MaximizeToTabFilter(QtCore.QObject):
+            def __init__(maximize_filter, window):
+                super().__init__(window)
+
+            def eventFilter(maximize_filter, obj, event):
+                if event.type() == QtCore.QEvent.Type.WindowStateChange:
+                    is_maximized = subwin.isMaximized()
+                    was_maximized = subwin._presentation_was_maximized
+                    subwin._presentation_was_maximized = is_maximized
+                    if (
+                        is_maximized
+                        and not was_maximized
+                        and mdi_area.viewMode()
+                        == QtWidgets.QMdiArea.ViewMode.SubWindowView
+                    ):
+                        QtCore.QTimer.singleShot(0, presentation.set_tab_mode)
+                return False
+
+        subwin._presentation_maximize_to_tab_filter = _MaximizeToTabFilter(subwin)
+        subwin.installEventFilter(subwin._presentation_maximize_to_tab_filter)
         reposition()
 
     def setup_ui(self) -> None:
@@ -1399,6 +1424,78 @@ class MdiPresentation(PresentationHost):
 
     def set_tab_mode(self) -> None:
         self.main_window.mdiArea.setViewMode(QtWidgets.QMdiArea.ViewMode.TabbedView)
+        mdi_area = self.main_window.mdiArea
+        filters = getattr(
+            self,
+            "_presentation_tab_double_click_filters",
+            [],
+        )
+        installed_ids = getattr(
+            self,
+            "_presentation_tab_double_click_tab_ids",
+            set(),
+        )
+        self._presentation_tab_double_click_filters = filters
+        self._presentation_tab_double_click_tab_ids = installed_ids
+
+        def install_tab_double_click_filter() -> None:
+            if QtCore.QCoreApplication.closingDown():
+                return
+            try:
+                tab_bars = mdi_area.findChildren(QtWidgets.QTabBar)
+            except RuntimeError:
+                return
+            for tab_bar in tab_bars:
+                tab_bar_id = id(tab_bar)
+                if tab_bar_id in installed_ids:
+                    continue
+                presentation = self
+
+                class _TabDoubleClickFilter(QtCore.QObject):
+                    def eventFilter(filter_obj, obj, event):
+                        if (
+                            mdi_area.viewMode()
+                            == QtWidgets.QMdiArea.ViewMode.TabbedView
+                            and event.type()
+                            == QtCore.QEvent.Type.MouseButtonDblClick
+                            and event.button()
+                            == QtCore.Qt.MouseButton.LeftButton
+                        ):
+                            if not getattr(
+                                presentation,
+                                "_presentation_tab_double_click_pending",
+                                False,
+                            ):
+                                presentation._presentation_tab_double_click_pending = True
+
+                                def switch_to_subwindow() -> None:
+                                    presentation._presentation_tab_double_click_pending = False
+                                    presentation.set_subwindow_mode()
+
+                                QtCore.QTimer.singleShot(
+                                    0,
+                                    switch_to_subwindow,
+                                )
+                            return True
+                        return False
+
+                tab_filter = _TabDoubleClickFilter(tab_bar)
+                tab_bar.installEventFilter(tab_filter)
+                filters.append((tab_bar, tab_filter))
+                installed_ids.add(tab_bar_id)
+
+        install_tab_double_click_filter()
+        QtCore.QTimer.singleShot(0, install_tab_double_click_filter)
+        QtCore.QTimer.singleShot(50, install_tab_double_click_filter)
+
+        if not hasattr(mdi_area, "_presentation_tab_filter_lifecycle"):
+            mdi_area.subWindowActivated.connect(
+                lambda _subwin: QtCore.QTimer.singleShot(
+                    0,
+                    install_tab_double_click_filter,
+                )
+            )
+            mdi_area._presentation_tab_filter_lifecycle = True
         registry = getattr(self.app, "menu_registry", None)
         if registry is not None:
             tab_action = registry.actions.get("tab_mode")

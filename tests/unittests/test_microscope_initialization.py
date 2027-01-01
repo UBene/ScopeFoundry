@@ -434,6 +434,60 @@ class MicroscopeInitializationTest(unittest.TestCase):
 
             self.assertEqual(subwin.geometry(), button_geometry)
 
+        presentation.set_subwindow_mode()
+        subwin.showMaximized()
+        QtWidgets.QApplication.processEvents()
+        QtCore.QCoreApplication.processEvents()
+        self.assertEqual(
+            presentation.main_window.mdiArea.viewMode(),
+            QtWidgets.QMdiArea.ViewMode.TabbedView,
+        )
+
+        presentation.set_tab_mode()
+        for _ in range(100):
+            QtWidgets.QApplication.processEvents()
+        tab_bars = presentation.main_window.mdiArea.findChildren(
+            QtWidgets.QTabBar
+        )
+        self.assertTrue(tab_bars)
+        double_click = QtGui.QMouseEvent(
+            QtCore.QEvent.Type.MouseButtonDblClick,
+            QtCore.QPointF(10, 10),
+            QtCore.Qt.MouseButton.LeftButton,
+            QtCore.Qt.MouseButton.LeftButton,
+            QtCore.Qt.KeyboardModifier.NoModifier,
+        )
+        _tab_bar, tab_filter = (
+            presentation._presentation_tab_double_click_filters[0]
+        )
+        tab_filter.eventFilter(
+            tab_bars[0],
+            double_click,
+        )
+        QtWidgets.QApplication.processEvents()
+        QtCore.QCoreApplication.processEvents()
+        self.assertEqual(
+            presentation.main_window.mdiArea.viewMode(),
+            QtWidgets.QMdiArea.ViewMode.SubWindowView,
+        )
+
+        presentation.set_tab_mode()
+        tab_bars = presentation.main_window.mdiArea.findChildren(
+            QtWidgets.QTabBar
+        )
+        self.assertTrue(tab_bars)
+        tab_filter.eventFilter(tab_bars[0], double_click)
+        QtWidgets.QApplication.processEvents()
+        QtCore.QCoreApplication.processEvents()
+        self.assertEqual(
+            presentation.main_window.mdiArea.viewMode(),
+            QtWidgets.QMdiArea.ViewMode.SubWindowView,
+        )
+        self.assertEqual(
+            presentation.main_window.mdiArea.viewMode(),
+            QtWidgets.QMdiArea.ViewMode.SubWindowView,
+        )
+
     def test_console_is_lazy_by_default_and_flag_enables_startup(self):
         app = self._build_app()
 
