@@ -1,9 +1,27 @@
 import unittest
+from qtpy import QtWidgets
 
 from ScopeFoundry.logged_quantity.collection import LQCollection
 
 
 class LQRangeTest(unittest.TestCase):
+    def test_new_ui_is_compact_vertical(self):
+        qt_app = QtWidgets.QApplication.instance()
+        if qt_app is None:
+            qt_app = QtWidgets.QApplication([])
+
+        s = LQCollection("")
+        s.New_Range("x", True, True, (1000.0, 2000.0, 51))
+        ui = s.ranges["x"].New_UI(include_clipboard_btns=True)
+
+        self.assertIsInstance(ui.layout(), QtWidgets.QFormLayout)
+        self.assertEqual(ui.layout().horizontalSpacing(), 2)
+        self.assertEqual(ui.layout().verticalSpacing(), 1)
+        self.assertEqual(ui.layout().contentsMargins().left(), 0)
+
+        for child in ui.findChildren(QtWidgets.QWidget):
+            if isinstance(child, (QtWidgets.QDoubleSpinBox, QtWidgets.QLineEdit)):
+                self.assertLessEqual(child.minimumWidth(), 1)
 
     def setUp(self):
         self.settings = LQCollection("")

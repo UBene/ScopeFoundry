@@ -7,6 +7,7 @@ import pyqtgraph as pg
 from qtpy import QtCore, QtWidgets
 
 from ScopeFoundry import BaseMicroscopeApp, Measurement, Sweep1D
+from ScopeFoundry.sweeping.sweep_nd_base import SweepNDBase
 from ScopeFoundry.tests.unittests.unittest_helpers import close_app_widgets
 
 
@@ -47,6 +48,28 @@ class NestedWaitSweep1D(Sweep1D):
 
 
 class TestSweep1DNestedMeasurement(unittest.TestCase):
+    def test_regular_panel_collapse_helper(self):
+        qt_app = QtWidgets.QApplication.instance()
+        if qt_app is None:
+            qt_app = QtWidgets.QApplication([])
+
+        child = QtWidgets.QWidget()
+        panel = SweepNDBase._make_collapsible_panel("Controls", child)
+        panel.show()
+        QtWidgets.QApplication.processEvents()
+
+        self.assertTrue(panel.toggle_button.isCheckable())
+        self.assertTrue(panel.toggle_button.isChecked())
+        self.assertTrue(child.isVisible())
+
+        panel.toggle_button.setChecked(False)
+        QtWidgets.QApplication.processEvents()
+        self.assertFalse(child.isVisible())
+
+        panel.toggle_button.setChecked(True)
+        QtWidgets.QApplication.processEvents()
+        self.assertTrue(child.isVisible())
+
     def test_setup_figure_uses_responsive_graph_and_control_scroll(self):
         working_dir = tempfile.TemporaryDirectory()
         self.addCleanup(working_dir.cleanup)
@@ -60,6 +83,73 @@ class TestSweep1DNestedMeasurement(unittest.TestCase):
         sweep = NestedWaitSweep1D(app, nested, repetitions=1)
 
         sweep.setup_figure()
+        run_content = sweep.run_widget.content_widget
+        run_labels = {
+            label.text()
+            for label in run_content.findChildren(QtWidgets.QLabel)
+        }
+        self.assertTrue(
+            {
+                "Collection",
+                "Initial",
+                "Remaining",
+                "Alternate",
+                "Save in subfolder",
+            }.issubset(run_labels)
+        )
+        for panel in sweep._header_widgets.values():
+            self.assertTrue(panel.toggle_button.isCheckable())
+            self.assertTrue(panel.toggle_button.isChecked())
+            self.assertEqual(
+                panel.sizePolicy().horizontalPolicy(),
+                QtWidgets.QSizePolicy.Policy.Expanding,
+            )
+            expected_vertical_policy = (
+                QtWidgets.QSizePolicy.Policy.Expanding
+                if panel is sweep._header_widgets["collectors"]
+                else QtWidgets.QSizePolicy.Policy.Preferred
+            )
+            self.assertEqual(
+                panel.sizePolicy().verticalPolicy(),
+                expected_vertical_policy,
+            )
+            self.assertEqual(panel.minimumWidth(), 1)
+            panel.toggle_button.setChecked(False)
+            app.qtapp.processEvents()
+            self.assertTrue(panel.content_widget.isHidden())
+            panel.toggle_button.setChecked(True)
+            app.qtapp.processEvents()
+            self.assertFalse(panel.content_widget.isHidden())
+
+        actuator_panel = sweep._header_widgets["actuators"]
+        sweep.settings["scan_mode"] = "nested"
+        app.qtapp.processEvents()
+        self.assertFalse(sweep.list_params_widget.isHidden())
+        self.assertTrue(sweep.position_list_widget.isHidden())
+        self.assertTrue(sweep.retake_widget.isHidden())
+        self.assertTrue(sweep.retake_slice_widget.isHidden())
+        self.assertTrue(sweep.add_reps_widget.isHidden())
+
+        sweep.settings["scan_mode"] = "position_list"
+        app.qtapp.processEvents()
+        self.assertTrue(sweep.list_params_widget.isHidden())
+        self.assertFalse(sweep.position_list_widget.isHidden())
+        self.assertTrue(sweep.retake_widget.isHidden())
+        self.assertTrue(sweep.retake_slice_widget.isHidden())
+        self.assertTrue(sweep.add_reps_widget.isHidden())
+        for name in sweep.actuator_names:
+            list_button = sweep.settings.get_lq(
+                f"from_list_{name}"
+            )._widget_list[-1]
+            self.assertIsInstance(list_button, QtWidgets.QPushButton)
+            self.assertTrue(list_button.isCheckable())
+            self.assertEqual(list_button.text(), "☰")
+            self.assertEqual(list_button.minimumWidth(), 28)
+            self.assertEqual(list_button.maximumWidth(), 28)
+        actuator_panel.toggle_button.setChecked(False)
+        app.qtapp.processEvents()
+        actuator_panel.toggle_button.setChecked(True)
+        app.qtapp.processEvents()
         sweep.ui.resize(400, 300)
         app.qtapp.processEvents()
         self.assertNotIn(
@@ -135,14 +225,15 @@ class TestSweep1DNestedMeasurement(unittest.TestCase):
 
         controls_scroll = sweep._controls_scroll
         self.assertIsNotNone(controls_scroll)
+        self.assertTrue(controls_scroll.widgetResizable())
+        self.assertEqual(
+            controls_scroll.widget().sizePolicy().horizontalPolicy(),
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
         app.qtapp.processEvents()
         self.assertEqual(
             controls_scroll.horizontalScrollBarPolicy(),
             QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff,
-        )
-        self.assertEqual(
-            controls_scroll.sizePolicy().verticalPolicy(),
-            QtWidgets.QSizePolicy.Policy.Minimum,
         )
         controls_scroll.widget().setMinimumHeight(796)
         controls_scroll.resize(400, 300)

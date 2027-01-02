@@ -28,6 +28,7 @@ from .nd_scan_data import NDScanData
 from .utils import filtered_lq_paths, mk_new_dir
 from .locator import LocatorX
 from .position_list import PositionList
+from ..logged_quantity.lq_range import LQRange
 
 
 class SweepConfig(TypedDict):
@@ -65,6 +66,59 @@ class SweepNDBase(Measurement):
     This class provides common functionality for Sweep1D, Sweep2D, Sweep3D, and Sweep4D.
     Child classes should override specific methods as needed to customize behavior.
     """
+
+    @staticmethod
+    def _make_collapsible_panel(
+        title: str,
+        content_widget: QtWidgets.QWidget,
+    ) -> QtWidgets.QWidget:
+        panel = QtWidgets.QWidget()
+        panel.setMinimumWidth(1)
+        panel.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
+
+        layout = QtWidgets.QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        header = QtWidgets.QWidget()
+        header_layout = QtWidgets.QHBoxLayout(header)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+
+        toggle = QtWidgets.QPushButton("\u25bc")
+        toggle.setCheckable(True)
+        toggle.setChecked(True)
+        toggle.setFixedWidth(20)
+        toggle.setToolTip(f"Collapse {title}")
+
+        label = QtWidgets.QLabel(title)
+        header_layout.addWidget(toggle)
+        header_layout.addWidget(label, 1)
+        layout.addWidget(header)
+        layout.addWidget(content_widget)
+
+        def set_visible(checked: bool) -> None:
+            content_widget.setVisible(checked)
+            content_layout = content_widget.layout()
+            if content_layout is not None:
+                for index in range(content_layout.count()):
+                    item = content_layout.itemAt(index)
+                    child = item.widget()
+                    if child is not None:
+                        child.setVisible(checked)
+            toggle.setText("\u25bc" if checked else "\u25b6")
+            toggle.setToolTip(
+                f"Collapse {title}" if checked else f"Expand {title}"
+            )
+
+        toggle.toggled.connect(set_visible)
+        set_visible(True)
+
+        panel.toggle_button = toggle
+        panel.title_label = label
+        panel.content_widget = content_widget
+        return panel
 
     name = "sweep_nd_base"
 
@@ -886,14 +940,11 @@ class SweepNDBase(Measurement):
 
         # Top horizontal section
         top_widget = QtWidgets.QWidget()
-        top_widget.setMinimumSize(1, 1)
         top_widget.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.MinimumExpanding,
-            QtWidgets.QSizePolicy.Policy.MinimumExpanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Preferred,
         )
         top_layout = QtWidgets.QVBoxLayout(top_widget)
-        top_layout.setSpacing(4)
-        top_layout.setContentsMargins(2, 0, 2, 0)
         self.run_widget = self.mk_run_widget()
         self.run_layout = self.run_widget.layout()
         scan_widget = self.mk_scan_settings_widget()
@@ -906,11 +957,11 @@ class SweepNDBase(Measurement):
         top_layout.addWidget(self.run_widget)
         top_layout.addWidget(scan_widget)
         top_layout.addWidget(collect_widget)
+        top_layout.addStretch()
         top_layout.setStretch(0, 0)
         top_layout.setStretch(1, 0)
         top_layout.setStretch(2, 0)
         top_widget.layout().activate()
-        top_widget.setMinimumHeight(1)
         self._top_widget = top_widget
 
         self.ui = QtWidgets.QWidget()
@@ -919,71 +970,24 @@ class SweepNDBase(Measurement):
             QtWidgets.QSizePolicy.Policy.Ignored,
             QtWidgets.QSizePolicy.Policy.Ignored,
         )
-        self.ui.setStyleSheet("""
-            QGroupBox {
-                font-weight: 600;
-                border: 1px solid #888888;
-                border-radius: 3px;
-                margin-top: 8px;
-                padding-top: 6px;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                left: 8px;
-                padding: 0 4px 0 4px;
-            }
-        """)
         layout = QtWidgets.QVBoxLayout(self.ui)
         layout.setSpacing(4)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(2, 8, 2, 8)
 
         # order matters here
         graph_widget = self.mk_graph_widget()
 
-        # One shared vertical area for the stacked header controls.
-        controls = QtWidgets.QWidget()
-        controls.setMinimumSize(1, 1)
-        controls.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Ignored,
-            QtWidgets.QSizePolicy.Policy.Fixed,
-        )
-        controls.setFixedHeight(max(1, top_widget.sizeHint().height()))
-        controls_layout = QtWidgets.QVBoxLayout(controls)
-        controls_layout.setSpacing(4)
-        controls_layout.setContentsMargins(0, 0, 0, 0)
-        controls_layout.addWidget(top_widget)
-        self._controls_widget = controls
-
         controls_scroll = QtWidgets.QScrollArea()
-        controls_scroll.setWidgetResizable(False)
+        controls_scroll.setWidgetResizable(True)
         controls_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-        controls_scroll.setMinimumSize(1, 1)
         controls_scroll.setHorizontalScrollBarPolicy(
             QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         controls_scroll.setVerticalScrollBarPolicy(
             QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
         )
-        controls_scroll.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.MinimumExpanding,
-            QtWidgets.QSizePolicy.Policy.Minimum,
-        )
-        controls_scroll.setWidget(controls)
+        controls_scroll.setWidget(top_widget)
         self._controls_scroll = controls_scroll
-        controls.resize(
-            max(1, controls_scroll.viewport().width()),
-            controls.height(),
-        )
-        original_controls_resize = controls_scroll.resizeEvent
-
-        def controls_resize_event(event):
-            original_controls_resize(event)
-            controls.resize(
-                max(1, controls_scroll.viewport().width()),
-                controls.height(),
-            )
-
-        controls_scroll.resizeEvent = controls_resize_event
 
         self._compact_widget = QtWidgets.QWidget()
         self._compact_layout = QtWidgets.QHBoxLayout(self._compact_widget)
@@ -1005,10 +1009,8 @@ class SweepNDBase(Measurement):
         group_a_layout.addWidget(plot_row, 1)
 
         group_b = QtWidgets.QWidget()
-        group_b.setMinimumSize(1, 1)
         group_b_layout = QtWidgets.QVBoxLayout(group_b)
         group_b_layout.setContentsMargins(0, 0, 0, 0)
-        group_b_layout.setSpacing(0)
         group_b_layout.addWidget(controls_scroll)
 
         self._group_a = group_a
@@ -1039,40 +1041,6 @@ class SweepNDBase(Measurement):
         self.set_status("welc\u1e4fme", (253, 188, 24), True)
 
         self.update_widgets()
-
-    def _update_controls_height(self) -> None:
-        top_widget = getattr(self, "_top_widget", None)
-        controls = getattr(self, "_controls_widget", None)
-        controls_scroll = getattr(self, "_controls_scroll", None)
-        if top_widget is None or controls is None or controls_scroll is None:
-            return
-
-        top_layout = top_widget.layout()
-        visible_widgets = [
-            top_layout.itemAt(i).widget()
-            for i in range(top_layout.count())
-            if top_layout.itemAt(i).widget() is not None
-            and top_layout.itemAt(i).widget().isVisible()
-        ]
-        margins = top_layout.contentsMargins()
-        natural_height = margins.top() + margins.bottom()
-        natural_height += max(0, len(visible_widgets) - 1) * top_layout.spacing()
-        natural_height += sum(
-            max(
-                widget.sizeHint().height(),
-                widget.minimumSizeHint().height(),
-            )
-            for widget in visible_widgets
-        )
-        natural_height = max(1, natural_height)
-
-        top_widget.setFixedHeight(natural_height)
-        controls.setFixedHeight(natural_height)
-        controls.resize(
-            max(1, controls_scroll.viewport().width()),
-            natural_height,
-        )
-        controls_scroll.setFixedHeight(natural_height)
 
     def _set_layout_mode(self, narrow: bool) -> None:
         splitter = getattr(self, "_main_splitter", None)
@@ -1131,7 +1099,6 @@ class SweepNDBase(Measurement):
             compact = False
         for name, widget in getattr(self, "_header_widgets", {}).items():
             widget.setVisible(True)
-        self._update_controls_height()
         self._update_splitter_visibility()
 
     def update_display(self) -> None:
@@ -1196,127 +1163,202 @@ class SweepNDBase(Measurement):
         self.axes.setTitle(**self.status)
 
     def mk_run_widget(self) -> QtWidgets.QWidget:
-        run_widget = QtWidgets.QGroupBox("Run Control")
-        run_widget.setMinimumSize(1, 1)
-        run_widget.setStyleSheet("""
-            QPushButton {
-                padding: 4px 8px;
-                font-weight: 500;
-            }
-        """)
-
-        layout = QtWidgets.QHBoxLayout(run_widget)
-        layout.setSpacing(4)
-        layout.setContentsMargins(8, 12, 8, 8)
-
-        include = (
-            "collection_delay",
-            "initial_delay",
-            "res_in_new_dir",
-            "remaining_sweeps",
-            "alternate",
-        )
-        settings_widget = self.settings.New_UI(include)
-        settings_widget.setMinimumSize(1, 1)
-        settings_widget.setSizePolicy(
+        run_content = QtWidgets.QWidget()
+        run_widget = run_content
+        run_widget.setMinimumWidth(1)
+        run_widget.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
+        layout = QtWidgets.QVBoxLayout(run_widget)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(4)
+
+        settings_widget = QtWidgets.QWidget()
+        settings_layout = QtWidgets.QVBoxLayout(settings_widget)
+        settings_layout.setContentsMargins(0, 0, 0, 0)
+        settings_layout.setSpacing(4)
+        groups_row = QtWidgets.QWidget()
+        groups_layout = QtWidgets.QHBoxLayout(groups_row)
+        groups_layout.setContentsMargins(0, 0, 0, 0)
+        groups_layout.setSpacing(4)
+
+        delay_group = QtWidgets.QGroupBox("Delays")
+        delay_group.setFlat(True)
+        delay_layout = QtWidgets.QHBoxLayout(delay_group)
+        delay_layout.setContentsMargins(4, 4, 4, 4)
+        delay_layout.setSpacing(4)
+        for label_text, setting_name in (
+            ("Collection", "collection_delay"),
+            ("Initial", "initial_delay"),
+        ):
+            column = QtWidgets.QWidget()
+            column_layout = QtWidgets.QVBoxLayout(column)
+            column_layout.setContentsMargins(0, 0, 0, 0)
+            column_layout.setSpacing(1)
+            column_layout.addWidget(QtWidgets.QLabel(label_text))
+            widget = self.settings.get_lq(setting_name).new_default_widget()
+            widget.setMinimumWidth(1)
+            widget.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Ignored,
+                QtWidgets.QSizePolicy.Policy.Preferred,
+            )
+            column_layout.addWidget(widget)
+            delay_layout.addWidget(column)
+        groups_layout.addWidget(delay_group)
+
+        sweep_group = QtWidgets.QGroupBox("Sweep")
+        sweep_group.setFlat(True)
+        sweep_layout = QtWidgets.QHBoxLayout(sweep_group)
+        sweep_layout.setContentsMargins(4, 4, 4, 4)
+        sweep_layout.setSpacing(4)
+        for label_text, setting_name in (
+            ("Remaining", "remaining_sweeps"),
+            ("Alternate", "alternate"),
+        ):
+            column = QtWidgets.QWidget()
+            column_layout = QtWidgets.QVBoxLayout(column)
+            column_layout.setContentsMargins(0, 0, 0, 0)
+            column_layout.setSpacing(1)
+            column_layout.addWidget(QtWidgets.QLabel(label_text))
+            widget = self.settings.get_lq(setting_name).new_default_widget()
+            widget.setMinimumWidth(1)
+            widget.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Ignored,
+                QtWidgets.QSizePolicy.Policy.Preferred,
+            )
+            column_layout.addWidget(widget)
+            sweep_layout.addWidget(column)
+        groups_layout.addWidget(sweep_group)
+        settings_layout.addWidget(groups_row)
+
+        new_dir_row = QtWidgets.QWidget()
+        new_dir_layout = QtWidgets.QHBoxLayout(new_dir_row)
+        new_dir_layout.setContentsMargins(0, 0, 0, 0)
+        new_dir_layout.setSpacing(4)
+        new_dir_layout.addWidget(QtWidgets.QLabel("Save in subfolder"))
+        new_dir_layout.addWidget(
+            self.settings.get_lq("res_in_new_dir").new_default_widget()
+        )
+        new_dir_layout.addStretch()
+        settings_layout.addWidget(new_dir_row)
+
+        settings_widget.setMinimumWidth(1)
+        settings_widget.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Ignored,
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
         layout.addWidget(settings_widget, 1)
 
         button_column = QtWidgets.QWidget()
-        button_column.setMinimumSize(1, 1)
-        button_column.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.MinimumExpanding,
-            QtWidgets.QSizePolicy.Policy.Preferred,
-        )
-        button_layout = QtWidgets.QVBoxLayout(button_column)
-        button_layout.setSpacing(4)
+        button_column.setMinimumWidth(1)
+        button_layout = QtWidgets.QHBoxLayout(button_column)
         button_layout.setContentsMargins(0, 0, 0, 0)
+        button_layout.setSpacing(4)
 
         update_btn = self.operations.new_button("update widgets")
-        update_btn.setStyleSheet("""
-            QPushButton {
-                color: #1976d2;
-                font-weight: 500;
-            }
-        """)
         for button in (update_btn,):
-            button.setMinimumSize(1, 24)
-            button.setSizePolicy(
-                QtWidgets.QSizePolicy.Policy.Ignored,
-                QtWidgets.QSizePolicy.Policy.Preferred,
-            )
             button_layout.addWidget(button)
         cancel_btn = self.operations.new_button("stop actuators")
-        cancel_btn.setStyleSheet("""
-            QPushButton {
-                color: #320000;
-                font-weight: 500;
-            }
-        """)
-        cancel_btn.setMinimumSize(1, 24)
-        cancel_btn.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Ignored,
-            QtWidgets.QSizePolicy.Policy.Preferred,
-        )
         button_layout.addWidget(cancel_btn)
-        layout.addWidget(button_column, 1)
+        layout.addWidget(button_column, 0)
+        run_widget._presentation_button_layout = button_layout
 
-        run_widget.setFlat(False)
-        return run_widget
+        panel = self._make_collapsible_panel("Run Control", run_widget)
+        panel._presentation_button_layout = button_layout
+        panel.content_widget = run_widget
+        return panel
+
+    def _mk_actuator_range_widget(self, name) -> QtWidgets.QWidget:
+        """Create the actuator range widget for the given actuator name."""
+        r = self.settings.ranges[f"range_{name}"]
+        if isinstance(r, LQRange):
+
+            range_ui = QtWidgets.QWidget()
+            grid_layout = QtWidgets.QGridLayout(range_ui)
+            grid_layout.setContentsMargins(0, 0, 0, 0)
+            grid_layout.setHorizontalSpacing(2)
+            grid_layout.setVerticalSpacing(1)
+
+            for ii, (lqname, lq) in enumerate(r.lq_dict.items()):
+                widget = lq.new_default_widget()
+                widget.setSizePolicy(
+                    QtWidgets.QSizePolicy.Policy.MinimumExpanding,
+                    QtWidgets.QSizePolicy.Policy.Preferred,
+                )
+                grid_layout.addWidget(QtWidgets.QLabel(lqname), ii, 0)
+                grid_layout.addWidget(widget, ii, 1)
+
+            grid_layout.addWidget(QtWidgets.QLabel("clip"), ii + 1, 0)
+            grid_layout.addLayout(r._mk_clipboard_btns(), ii + 1, 1)
+
+            return range_ui
+        else:
+            return r.New_UI(include_clipboard_btns=True)
 
     def mk_scan_settings_widget(self) -> QtWidgets.QWidget:
         """Create the scan settings widget. Override in child classes for custom layout."""
-        mode_selector_mode = self.settings.New_UI(("scan_mode",))
 
-        params_widget = QtWidgets.QWidget()
-        params_widget.setMinimumSize(1, 1)
-        params_widget.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Expanding,
-            QtWidgets.QSizePolicy.Policy.Preferred,
-        )
-
-        h_layout = QtWidgets.QHBoxLayout(params_widget)
+        self.list_params_widget = QtWidgets.QWidget()
+        list_params_layout = QtWidgets.QHBoxLayout(self.list_params_widget)
+        list_params_layout.setSpacing(4)
+        list_params_layout.setContentsMargins(0, 0, 0, 0)
         self.list_uis = {}
         for name in self.actuator_names:
-            r = self.settings.ranges[f"range_{name}"]
-
-            range_ui = r.New_UI(include_clipboard_btns=True)
-            list_ui = QtWidgets.QTextEdit()
-
+            range_ui = self._mk_actuator_range_widget(name)
             range_ui.setMinimumWidth(0)
-            range_ui.setMaximumWidth(16777215)
+            range_ui.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Ignored,
+                QtWidgets.QSizePolicy.Policy.Preferred,
+            )
+
+            list_ui = QtWidgets.QTextEdit()
             list_ui.setMinimumWidth(0)
-            list_ui.setMaximumWidth(16777215)
+            list_ui.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Ignored,
+                QtWidgets.QSizePolicy.Policy.Preferred,
+            )
             list_ui.setText("# Enter one number per line.\n")
             self.list_uis[name] = list_ui
             list_ui.setVisible(False)
-
-            from_list_lq = self.settings.get_lq(f"from_list_{name}")
 
             def toggle_list_ui(range_ui, list_ui, checked):
                 list_ui.setVisible(checked)
                 range_ui.setVisible(not checked)
 
+            from_list_lq = self.settings.get_lq(f"from_list_{name}")
             from_list_lq.updated_value[bool].connect(
                 partial(toggle_list_ui, range_ui, list_ui)
             )
 
-            layout = QtWidgets.QVBoxLayout()
-            w1 = self.settings.get_lq(f"actuator_{name}").new_default_widget()
-            w2 = self.settings.New_UI((f"from_list_{name}",))
-            w1.setMinimumWidth(0)
-            w1.setMaximumWidth(16777215)
-            w2.setMinimumWidth(0)
-            w2.setMaximumWidth(16777215)
+            rhlayout = QtWidgets.QVBoxLayout()
+            rhlayout.setSpacing(0)
+            rhlayout.setContentsMargins(0, 0, 0, 0)
 
-            layout.addWidget(w1)
-            layout.addWidget(w2)
-            layout.addWidget(list_ui)
-            layout.addWidget(range_ui)
-            layout.setSpacing(3)
-            h_layout.addLayout(layout)
+            w1 = self.settings.get_lq(f"actuator_{name}").new_default_widget()
+            w1.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Expanding,
+                QtWidgets.QSizePolicy.Policy.Preferred,
+            )
+            w2 = QtWidgets.QPushButton("☰")
+            w2.setToolTip("Use a manual list instead of a parametric range")
+            w2.setFixedWidth(28)
+
+            from_list_lq.connect_to_pushButton(
+                w2,
+                colors=(None, "lightgray"),
+                texts=("☰", "☰"),
+            )
+            topofvlayout = QtWidgets.QHBoxLayout()
+            topofvlayout.addWidget(w1)
+            topofvlayout.addWidget(w2)
+            topofvlayout.setContentsMargins(0, 0, 0, 0)
+            topofvlayout.setSpacing(0)
+
+            rhlayout.addLayout(topofvlayout)
+            rhlayout.addWidget(list_ui)
+            rhlayout.addWidget(range_ui)
+            list_params_layout.addLayout(rhlayout)
 
         self.retake_widget = QtWidgets.QTextEdit(
             f"<p>Retakes data at positions defined in Position List. To add positions ctrl click on data.</p><p>Uses existing data in memory and creates a new file with updated data at specified points.</p><p><b>Note:</b> Position List should contain positions from the current scan that need to be re-measured.</p>"
@@ -1333,25 +1375,33 @@ class SweepNDBase(Measurement):
         # self.position_list_widget.setMaximumWidth(350)
 
         self.retake_slice_widget = QtWidgets.QWidget()
-        layout = QtWidgets.QHBoxLayout(self.retake_slice_widget)
+        rhlayout = QtWidgets.QHBoxLayout(self.retake_slice_widget)
+        rhlayout.setContentsMargins(0, 0, 0, 0)
+        rhlayout.setSpacing(0)
         w = QtWidgets.QTextEdit(
             f"<p>Retakes data at positions defined by indices of the sweep. Index i corresponds to i-th data point taken. Designed for re-measurement of adjacent points.</p><p>Uses existing scan data in memory and creates a new file with updated measurements at specified positions.</p>"
         )
+        w.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
         w.setReadOnly(True)
-        layout.addWidget(w)
-        layout.addWidget(
+        rhlayout.addWidget(w)
+        rhlayout.addWidget(
             self.settings.New_UI(("retake_slice_start", "retake_slice_stop"))
         )
         self.retake_slice_widget.setVisible(False)
         # self.retake_slice_widget.setMaximumWidth(350)
 
         self.add_reps_widget = QtWidgets.QWidget()
-        layout = QtWidgets.QHBoxLayout(self.add_reps_widget)
+        rhlayout = QtWidgets.QHBoxLayout(self.add_reps_widget)
+        rhlayout.setContentsMargins(0, 0, 0, 0)
+        rhlayout.setSpacing(0)
         w = QtWidgets.QTextEdit(
             f"<p>Extends data by re running the last sweep. <p> You can change the number of repetitions for collectors that are already active (i.e. have non-zero repetitions) and activate re-sweep.</p>"
         )
         w.setReadOnly(True)
-        layout.addWidget(w)
+        rhlayout.addWidget(w)
         self.add_reps_widget.setVisible(False)
 
         lu: Dict[str, QtWidgets.QWidget] = {
@@ -1362,7 +1412,7 @@ class SweepNDBase(Measurement):
         }
 
         def toggle_mode_selector(mode):
-            params_widget.setHidden(mode in lu.keys())
+            self.list_params_widget.setHidden(mode in lu.keys())
             for m, w in lu.items():
                 show = m == mode
                 w.setHidden(not show)
@@ -1371,18 +1421,53 @@ class SweepNDBase(Measurement):
             toggle_mode_selector
         )
 
-        widget = QtWidgets.QGroupBox("Actuators: Define scan positions")
-        v_layout = QtWidgets.QVBoxLayout(widget)
-        v_layout.setSpacing(0)
-        v_layout.setContentsMargins(2, 2, 2, 2)
-        v_layout.addWidget(mode_selector_mode)
-        v_layout.addWidget(params_widget)
-        v_layout.addWidget(self.retake_widget)
-        v_layout.addWidget(self.position_list_widget)
-        v_layout.addWidget(self.retake_slice_widget)
-        v_layout.addWidget(self.add_reps_widget)
-        widget.setFlat(False)
-        return widget
+        content = QtWidgets.QWidget()
+        content.setMinimumWidth(1)
+        content.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
+        layout = QtWidgets.QVBoxLayout(content)
+        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setSpacing(0)
+        header_widget = QtWidgets.QWidget()
+        header_layout = QtWidgets.QHBoxLayout(header_widget)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(0)
+        header_layout.addWidget(QtWidgets.QLabel("Strategy:"))
+        mode = self.settings.get_lq("scan_mode").new_default_widget()
+        mode.setMinimumWidth(1)
+        mode.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.MinimumExpanding,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
+        header_layout.addWidget(mode)
+        layout.addWidget(header_widget)
+        layout.addWidget(self.list_params_widget)
+        layout.addWidget(self.retake_widget)
+        layout.addWidget(self.position_list_widget)
+        layout.addWidget(self.retake_slice_widget)
+        layout.addWidget(self.add_reps_widget)
+
+        toggle_mode_selector(self.settings["scan_mode"])
+        panel = self._make_collapsible_panel(
+            "Actuators: Define scan positions",
+            content,
+        )
+        panel.apply_scan_mode_visibility = toggle_mode_selector
+        toggle_mode_selector(self.settings["scan_mode"])
+        QtCore.QTimer.singleShot(
+            0,
+            lambda: toggle_mode_selector(self.settings["scan_mode"]),
+        )
+        panel.toggle_button.toggled.connect(
+            lambda checked: (
+                panel.apply_scan_mode_visibility(self.settings["scan_mode"])
+                if checked
+                else None
+            )
+        )
+        return panel
 
     def mk_collect_widget(self) -> QtWidgets.QWidget:
         self.collector_list_widget = InteractiveCollectorList()
@@ -1391,14 +1476,25 @@ class SweepNDBase(Measurement):
 
         self.monitor_list_widget = InteractiveMonitorList(self)
 
-        widget = QtWidgets.QGroupBox("Data Collectors: Set repetitions and order")
-        widget.setMinimumSize(1, 1)
-        layout = QtWidgets.QVBoxLayout(widget)
-        layout.setSpacing(4)
-        layout.setContentsMargins(8, 12, 8, 8)
+        content = QtWidgets.QWidget()
+        content.setMinimumWidth(1)
+        content.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
+        layout = QtWidgets.QVBoxLayout(content)
+        layout.setContentsMargins(4, 4, 4, 4)
         layout.addWidget(self.collector_list_widget)
         layout.addWidget(self.monitor_list_widget)
-        return widget
+        panel = self._make_collapsible_panel(
+            "Data Collectors: Set repetitions and order",
+            content,
+        )
+        panel.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
+        return panel
 
     def mk_plot_options_widget(self) -> QtWidgets.QWidget:
         # Plot options group

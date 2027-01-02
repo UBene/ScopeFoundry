@@ -70,8 +70,12 @@ class Map2D(Sweep2D):
         self.settings.get_lq("actuator_2").add_listener(self.connect_pos_widgets)
         self.axes.getViewBox().invertX(self.invert_h)
         self.axes.getViewBox().invertY(self.invert_v)
-        self.run_layout.addWidget(self.operations.new_button("load image from H5"))
-        self.run_layout.addWidget(self.operations.new_button("clear_previous_scans"))
+        for operation_name in (
+            "load image from H5",
+            "clear_previous_scans",
+        ):
+            button = self.operations.new_button(operation_name)
+            self.run_widget._presentation_button_layout.addWidget(button)
 
     def new_img_item(self):
         """Create a new image item and add it to the plot."""
@@ -165,38 +169,7 @@ class Map2D(Sweep2D):
         return super().pre_run()
 
     def mk_plot_options_widget(self):
-
-        plot_gb = QtWidgets.QGroupBox("Plot Options")
-        plot_gb.setMinimumSize(1, 1)
-        plot_layout = QtWidgets.QHBoxLayout(plot_gb)
-        plot_layout.setContentsMargins(6, 6, 6, 6)
-        plot_layout.setSpacing(4)
-        plot_layout.addWidget(
-            self.settings.New_UI(
-                [
-                    "dataset",
-                    "average_over_repetitions",
-                ]
-            )
-        )
-        plot_layout.addWidget(self.settings.New_UI(["dset_reducer"]))
-
-        # Container with horizontal layout holding both group boxes
-        container = QtWidgets.QWidget()
-        container.setMinimumSize(1, 1)
-        h_layout = QtWidgets.QHBoxLayout(container)
-        h_layout.setContentsMargins(3, 3, 3, 3)
-        h_layout.setSpacing(4)
-        h_layout.addWidget(plot_gb, 1)
-
-        h_layout.addWidget(self.locator.mk_widget(), 0)
-
-        container.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Ignored,
-            QtWidgets.QSizePolicy.Policy.Ignored,
-        )
-
-        return container
+        return super().mk_plot_options_widget()
 
     def mk_graph_widget(self):
         graph_widget = pg.GraphicsLayoutWidget()
